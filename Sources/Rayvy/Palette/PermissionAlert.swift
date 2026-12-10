@@ -14,8 +14,8 @@ enum PermissionAlert {
             PaletteItem(
                 id: "alert.accessibility",
                 section: .alerts,
-                title: "Grant Accessibility Permission",
-                subtitle: "Required to paste Clipboard History selections \u{2014} opens System Settings",
+                title: "Allow Clipboard Pasting",
+                subtitle: "Enable Rayvy in Accessibility settings.",
                 icon: NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: nil),
                 dismissesToPreviousApp: false,
                 action: {

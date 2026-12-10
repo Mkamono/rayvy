@@ -11,7 +11,7 @@ struct InstalledApp: Identifiable, Equatable {
     }
 
     var icon: NSImage {
-        NSWorkspace.shared.icon(forFile: url.path)
+        NSWorkspace.shared.icon(forFile: url.resolvingSymlinksInPath().path)
     }
 }
 

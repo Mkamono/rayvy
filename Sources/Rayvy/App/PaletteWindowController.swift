@@ -13,8 +13,6 @@ private final class KeyablePanel: NSPanel {
 /// restore the previously frontmost app and input source on hide (Spotlight-style).
 @MainActor
 final class PaletteWindowController: NSObject, NSWindowDelegate {
-    private static let panelWidth: CGFloat = 640
-
     private let panel: NSPanel
     private let viewModel: PaletteViewModel
     private var previouslyActiveApp: NSRunningApplication?
@@ -43,7 +41,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         self.viewModel = viewModel
 
         let panel = KeyablePanel(
-            contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: PaletteViewModel.textFieldAreaHeight),
+            contentRect: NSRect(x: 0, y: 0, width: PaletteLayout.width, height: PaletteLayout.chromeHeight),
             styleMask: [.borderless, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -55,7 +53,24 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.contentView = NSHostingView(rootView: PaletteView(viewModel: viewModel))
+
+        let backdrop = NSVisualEffectView(frame: NSRect(origin: .zero, size: panel.frame.size))
+        backdrop.material = .popover
+        backdrop.blendingMode = .behindWindow
+        backdrop.state = .active
+        backdrop.wantsLayer = true
+        backdrop.layer?.cornerRadius = PaletteLayout.cornerRadius
+        backdrop.layer?.cornerCurve = .continuous
+        backdrop.layer?.masksToBounds = true
+
+        let hostingView = NSHostingView(rootView: PaletteView(viewModel: viewModel))
+        // The view model drives the panel height. SwiftUI reports a new ideal size later in the
+        // update cycle, so it must not independently size the window from the previous layout.
+        hostingView.sizingOptions = []
+        hostingView.frame = backdrop.bounds
+        hostingView.autoresizingMask = [.width, .height]
+        backdrop.addSubview(hostingView)
+        panel.contentView = backdrop
         self.panel = panel
 
         super.init()
@@ -118,8 +133,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         previousInputSourceID = InputSourceSwitcher.switchToAlphabetInput()
 
         if let screenFrame = NSScreen.main?.visibleFrame {
-            anchorX = screenFrame.midX - Self.panelWidth / 2
-            anchorTopY = screenFrame.midY + screenFrame.height * 0.15 + PaletteViewModel.textFieldAreaHeight / 2
+            anchorX = screenFrame.midX - PaletteLayout.width / 2
+            anchorTopY = screenFrame.midY + screenFrame.height * 0.15 + PaletteLayout.headerHeight / 2
         }
 
         // Triggers `viewModel.$contentHeight`, which resizes the panel to fit before it's shown.
@@ -127,6 +142,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        panel.recalculateKeyViewLoop()
         installKeyEventMonitor()
     }
 
@@ -155,7 +171,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         let newFrame = NSRect(
             x: anchorX,
             y: anchorTopY - height,
-            width: Self.panelWidth,
+            width: PaletteLayout.width,
             height: height
         )
         panel.setFrame(newFrame, display: panel.isVisible)
@@ -175,10 +191,13 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                 return nil
             }
 
-            if event.keyCode == 40, event.modifierFlags.contains(.command) { // ⌘K
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if event.keyCode == 40, modifiers == .command { // ⌘K
                 self.viewModel.toggleActionMenu()
                 return nil
             }
+
+            guard modifiers.isEmpty else { return event }
 
             switch event.keyCode {
             case 53: // Escape
@@ -202,7 +221,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                     self.viewModel.moveSelection(by: -1)
                 }
                 return nil
-            case 36: // Return
+            case 36, 76: // Return and numeric keypad Enter
                 if self.viewModel.isActionMenuOpen {
                     self.viewModel.activateActionMenuSelection()
                 } else {

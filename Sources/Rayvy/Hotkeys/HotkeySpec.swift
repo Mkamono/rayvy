@@ -73,6 +73,10 @@ enum HotkeySpec {
         return KeyboardShortcuts.Shortcut(key, modifiers: modifiers)
     }
 
+    static func display(_ spec: String) -> String {
+        parse(spec).map { String(describing: $0) } ?? spec
+    }
+
     /// Renders a `Shortcut` back into config-string form, e.g. `"option+space"`. Used for
     /// diagnostics and tests; not required at runtime.
     static func describe(_ shortcut: KeyboardShortcuts.Shortcut) -> String? {

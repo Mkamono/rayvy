@@ -1,470 +1,478 @@
 import AppKit
-import KeyboardShortcuts
 import SwiftUI
 
-@MainActor
-final class PaletteViewModel: ObservableObject {
-    // Single source of truth for panel layout, shared with PaletteWindowController via
-    // `contentHeight` so the window always exactly fits what's currently on screen (the results
-    // list, the ⌘K action menu, or the hotkey capture screen when one is open).
-    static let rowHeight: CGFloat = 32
-    static let sectionHeaderHeight: CGFloat = 26
-    static let textFieldAreaHeight: CGFloat = 56
-    static let dividerAndBottomPadding: CGFloat = 9
-    static let maxListHeight: CGFloat = 400
-    static let hotkeyCaptureLineCount = 3
+/// The AppKit panel and SwiftUI content use the same measurements when the results resize.
+enum PaletteLayout {
+    static let width: CGFloat = 608
+    static let cornerRadius: CGFloat = 22
+    static let headerHeight: CGFloat = 68
+    static let footerHeight: CGFloat = 46
+    static let separatorHeight: CGFloat = 1
+    static let chromeHeight = headerHeight + footerHeight + separatorHeight * 2
+    static let rowHeight: CGFloat = 46
+    static let listVerticalPadding: CGFloat = 8
+    static let maxListHeight: CGFloat = 374
+    static let emptyHeight: CGFloat = 112
+    static let captureHeight: CGFloat = 128
 
-    /// State for the "Assign Hotkey…" screen (opened from an app's ⌘K action menu). Holds the
-    /// bundle ID being assigned, its current key spec (if any) for display, and a transient
-    /// validation error shown after an unusable key press.
-    struct HotkeyCaptureState {
-        let bundleID: String
-        let appName: String
-        var currentKey: String?
-        var errorMessage: String?
+    static func headingHeight(for section: PaletteSection) -> CGFloat {
+        section == .alerts ? 0 : 28
     }
 
-    @Published var query: String = ""
-    @Published private(set) var sections: [(PaletteSection, [PaletteItem])] = []
-    @Published var selectedID: String?
-    /// Bumped on every `reset()` so the view can re-focus the search field each time the palette
-    /// is shown. Needed because the hosting view (and its SwiftUI hierarchy) is created once and
-    /// reused across show/hide cycles, so `.onAppear` only fires the first time.
-    @Published private(set) var focusToken = UUID()
-    /// Non-nil when the palette was opened scoped to a single section (currently: the Clipboard
-    /// History hotkey), which limits `recomputeItems()` to that section only.
-    @Published private(set) var scopedSection: PaletteSection?
-    @Published private(set) var isActionMenuOpen = false
-    @Published private(set) var actionMenuSelectedIndex = 0
-    @Published private(set) var hotkeyCapture: HotkeyCaptureState?
-    @Published private(set) var contentHeight: CGFloat = PaletteViewModel.textFieldAreaHeight
+    static func resultsHeight(for sections: [(PaletteSection, [PaletteItem])], showsEmptyState: Bool) -> CGFloat {
+        var height = listVerticalPadding * 2 + (showsEmptyState ? emptyHeight : 0)
+        for (section, items) in sections {
+            let heading = headingHeight(for: section)
+            let available = maxListHeight - height - heading
+            guard available >= rowHeight else { break }
 
-    private let appIndex: AppIndex
-    private let clipboardHistory: ClipboardHistory
-    private let onQuitRayvy: () -> Void
-    /// bundle ID -> configured Direct Hotkey spec, kept in sync with `Config.hotkeys` by
-    /// `PaletteWindowController.updateConfig(_:)` so "Assign Hotkey…" can show the current binding.
-    private var directHotkeys: [String: String] = [:]
-    /// Called after an action fires to dismiss the palette; passes whether the previously
-    /// frontmost app should be reactivated (see `PaletteItem.dismissesToPreviousApp`).
-    var onActivate: ((Bool) -> Void)?
-
-    init(appIndex: AppIndex, clipboardHistory: ClipboardHistory, onQuitRayvy: @escaping () -> Void) {
-        self.appIndex = appIndex
-        self.clipboardHistory = clipboardHistory
-        self.onQuitRayvy = onQuitRayvy
-    }
-
-    /// Call each time the palette becomes visible: resets the query and rebuilds all item lists
-    /// (running apps and clipboard history change between openings). Pass `scopedToClipboard: true`
-    /// for the Clipboard History hotkey, which opens straight into a clipboard-only view.
-    func reset(scopedToClipboard: Bool = false) {
-        query = ""
-        focusToken = UUID()
-        isActionMenuOpen = false
-        hotkeyCapture = nil
-        scopedSection = scopedToClipboard ? .clipboard : nil
-        recomputeItems()
-    }
-
-    /// Keeps the "Assign Hotkey…" action's displayed current binding in sync with `Config`.
-    /// Called by `PaletteWindowController.updateConfig(_:)` on load and every hot-reload.
-    func updateDirectHotkeys(_ entries: [HotkeyEntry]) {
-        directHotkeys = Dictionary(entries.map { ($0.bundleID, $0.key) }, uniquingKeysWith: { _, latest in latest })
-    }
-
-    func recomputeItems() {
-        if scopedSection == .clipboard {
-            recomputeClipboardOnlyItems()
-            return
+            let visibleRows = min(items.count, Int(available / rowHeight))
+            height += heading + CGFloat(visibleRows) * rowHeight
+            if visibleRows < items.count { break }
         }
-
-        let runningBundleIDs = Set(SystemActions.runningApplications().compactMap(\.bundleIdentifier))
-
-        let appItems = appIndex.apps.map { app -> PaletteItem in
-            var actions: [PaletteAction] = []
-            if runningBundleIDs.contains(app.id) {
-                actions.append(PaletteAction(id: "quit", title: "Quit \(app.name)") {
-                    guard let running = SystemActions.runningApplications().first(where: { $0.bundleIdentifier == app.id }) else { return }
-                    SystemActions.quit(running)
-                })
-            }
-            actions.append(PaletteAction(id: "reveal", title: "Reveal in Finder", dismissesToPreviousApp: false) {
-                NSWorkspace.shared.activateFileViewerSelecting([app.url])
-            })
-            actions.append(PaletteAction(id: "copyBundleID", title: "Copy Bundle ID") {
-                let pasteboard = NSPasteboard.general
-                pasteboard.clearContents()
-                pasteboard.setString(app.id, forType: .string)
-            })
-            let hotkeyActionTitle = directHotkeys[app.id].map { "Change Hotkey (\($0))\u{2026}" } ?? "Assign Hotkey\u{2026}"
-            actions.append(PaletteAction(id: "assignHotkey", title: hotkeyActionTitle) { [weak self] in
-                self?.beginHotkeyCapture(bundleID: app.id, appName: app.name)
-            })
-
-            return PaletteItem(
-                id: "app.\(app.id)",
-                section: .applications,
-                title: app.name,
-                subtitle: nil,
-                icon: app.icon,
-                actions: actions,
-                action: { AppLauncher.launch(app) }
-            )
-        }
-
-        let commandItems = SystemCommand.makeItems(onQuitRayvy: onQuitRayvy)
-        let clipboardItems = makeClipboardItems()
-
-        let filteredApps = PaletteSearch.filter(appItems, query: query)
-        let filteredCommands = PaletteSearch.filter(commandItems, query: query)
-        let filteredClipboard = PaletteSearch.filter(clipboardItems, query: query)
-
-        let alertItems = PermissionAlert.makeItems()
-
-        var newSections: [(PaletteSection, [PaletteItem])] = []
-        if !alertItems.isEmpty { newSections.append((.alerts, alertItems)) }
-        if !filteredApps.isEmpty { newSections.append((.applications, filteredApps)) }
-        if !filteredCommands.isEmpty { newSections.append((.commands, filteredCommands)) }
-        if !filteredClipboard.isEmpty { newSections.append((.clipboard, filteredClipboard)) }
-        applySections(newSections)
-    }
-
-    /// Used when the palette was opened via the Clipboard History hotkey: skips indexing apps and
-    /// commands entirely, since only the clipboard section can ever be shown.
-    private func recomputeClipboardOnlyItems() {
-        let filteredClipboard = PaletteSearch.filter(makeClipboardItems(), query: query)
-        let alertItems = PermissionAlert.makeItems()
-
-        var newSections: [(PaletteSection, [PaletteItem])] = []
-        if !alertItems.isEmpty { newSections.append((.alerts, alertItems)) }
-        if !filteredClipboard.isEmpty { newSections.append((.clipboard, filteredClipboard)) }
-        applySections(newSections)
-    }
-
-    private func makeClipboardItems() -> [PaletteItem] {
-        clipboardHistory.items.map { item -> PaletteItem in
-            PaletteItem(
-                id: "clipboard.\(item.id)",
-                section: .clipboard,
-                title: item.text,
-                subtitle: nil,
-                icon: NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil),
-                actions: [
-                    PaletteAction(id: "remove", title: "Remove from History") { [weak self] in
-                        self?.clipboardHistory.remove(item)
-                        self?.recomputeItems()
-                    }
-                ],
-                action: { [weak self] in
-                    self?.clipboardHistory.recopy(item)
-                    PasteSimulator.pasteIntoFrontmostApp()
-                }
-            )
-        }
-    }
-
-    private func applySections(_ newSections: [(PaletteSection, [PaletteItem])]) {
-        sections = newSections
-
-        let flatIDs = newSections.flatMap { $0.1.map(\.id) }
-        if let selectedID, flatIDs.contains(selectedID) {
-            // Keep current selection.
-        } else {
-            selectedID = flatIDs.first
-            isActionMenuOpen = false
-        }
-
-        recomputeContentHeight()
-    }
-
-    private var flatItems: [PaletteItem] {
-        sections.flatMap { $0.1 }
-    }
-
-    var selectedItem: PaletteItem? {
-        flatItems.first { $0.id == selectedID }
-    }
-
-    func moveSelection(by offset: Int) {
-        let items = flatItems
-        guard !items.isEmpty else { return }
-        let currentIndex = items.firstIndex { $0.id == selectedID } ?? 0
-        let newIndex = min(max(currentIndex + offset, 0), items.count - 1)
-        selectedID = items[newIndex].id
-    }
-
-    func activateSelected() {
-        guard let item = selectedItem else { return }
-        item.action()
-        onActivate?(item.dismissesToPreviousApp)
-    }
-
-    /// Opens (or closes, if already open) the ⌘K action menu for the selected item. No-ops for
-    /// items with no secondary actions (currently: system commands).
-    func toggleActionMenu() {
-        guard let item = selectedItem, !item.actions.isEmpty else { return }
-        isActionMenuOpen.toggle()
-        actionMenuSelectedIndex = 0
-        recomputeContentHeight()
-    }
-
-    func closeActionMenu() {
-        isActionMenuOpen = false
-        recomputeContentHeight()
-    }
-
-    func moveActionSelection(by offset: Int) {
-        guard let item = selectedItem, !item.actions.isEmpty else { return }
-        let count = item.actions.count
-        actionMenuSelectedIndex = min(max(actionMenuSelectedIndex + offset, 0), count - 1)
-    }
-
-    func activateActionMenuSelection() {
-        guard let item = selectedItem, item.actions.indices.contains(actionMenuSelectedIndex) else { return }
-        let action = item.actions[actionMenuSelectedIndex]
-        isActionMenuOpen = false
-        action.perform()
-        // "Assign Hotkey…" leaves the palette open in capture mode instead of dismissing it, so
-        // skip the usual close-on-action behavior when it just opened the capture screen.
-        if hotkeyCapture == nil {
-            onActivate?(action.dismissesToPreviousApp)
-        }
-    }
-
-    /// Opens the "Assign Hotkey…" screen in place of the results list, replacing the ⌘K action
-    /// menu. `PaletteWindowController`'s key monitor routes the next key event to
-    /// `handleHotkeyCapture(event:)` instead of normal palette navigation while this is non-nil.
-    func beginHotkeyCapture(bundleID: String, appName: String) {
-        isActionMenuOpen = false
-        hotkeyCapture = HotkeyCaptureState(bundleID: bundleID, appName: appName, currentKey: directHotkeys[bundleID], errorMessage: nil)
-        recomputeContentHeight()
-    }
-
-    func cancelHotkeyCapture() {
-        hotkeyCapture = nil
-        recomputeContentHeight()
-    }
-
-    /// Validates the pressed key combo and, if usable, writes it to `config.toml` as `bundleID`'s
-    /// Direct Hotkey. An unusable combo (no modifier, or a key `HotkeySpec` doesn't recognize)
-    /// shows an inline error and keeps capturing rather than closing the screen.
-    func handleHotkeyCapture(event: NSEvent) {
-        guard var capture = hotkeyCapture else { return }
-
-        guard let shortcut = KeyboardShortcuts.Shortcut(event: event) else { return }
-
-        guard !shortcut.modifiers.isEmpty else {
-            capture.errorMessage = "Add a modifier key (\u{2318}\u{2325}\u{2303}\u{21e7})"
-            hotkeyCapture = capture
-            return
-        }
-
-        guard let spec = HotkeySpec.describe(shortcut) else {
-            capture.errorMessage = "Unsupported key"
-            hotkeyCapture = capture
-            return
-        }
-
-        do {
-            try ConfigWriter.setDirectHotkey(key: spec, bundleID: capture.bundleID)
-            directHotkeys[capture.bundleID] = spec
-            hotkeyCapture = nil
-            recomputeItems()
-        } catch {
-            capture.errorMessage = "Failed to save config.toml"
-            hotkeyCapture = capture
-        }
-    }
-
-    private func recomputeContentHeight() {
-        if hotkeyCapture != nil {
-            let captureHeight = Self.sectionHeaderHeight
-                + CGFloat(Self.hotkeyCaptureLineCount) * Self.rowHeight
-                + Self.dividerAndBottomPadding
-            contentHeight = Self.textFieldAreaHeight + captureHeight
-            return
-        }
-
-        if isActionMenuOpen, let item = selectedItem, !item.actions.isEmpty {
-            let menuHeight = Self.sectionHeaderHeight
-                + CGFloat(item.actions.count) * Self.rowHeight
-                + Self.dividerAndBottomPadding
-            contentHeight = Self.textFieldAreaHeight + menuHeight
-            return
-        }
-
-        let rawListHeight = sections.reduce(CGFloat(0)) { partial, section in
-            partial + Self.sectionHeaderHeight + CGFloat(section.1.count) * Self.rowHeight
-        }
-        let listHeight = sections.isEmpty ? 0 : min(Self.maxListHeight, rawListHeight)
-        let extra: CGFloat = sections.isEmpty ? 0 : Self.dividerAndBottomPadding
-        contentHeight = Self.textFieldAreaHeight + listHeight + extra
+        return height
     }
 }
 
 struct PaletteView: View {
+    private static let resultsTop = "rayvy.results.top"
+
     @ObservedObject var viewModel: PaletteViewModel
+    @Environment(\.colorScheme) private var colorScheme
     @FocusState private var searchFieldIsFocused: Bool
+
+    private var accent: Color {
+        colorScheme == .dark
+            ? Color(red: 0.51, green: 0.82, blue: 0.73)
+            : Color(red: 0.10, green: 0.40, blue: 0.33)
+    }
+
+    private var panelShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: PaletteLayout.cornerRadius, style: .continuous)
+    }
+
+    private var noticeColor: Color {
+        colorScheme == .dark
+            ? Color(red: 0.94, green: 0.76, blue: 0.51)
+            : Color(red: 0.53, green: 0.33, blue: 0.12)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            TextField(
-                viewModel.scopedSection == .clipboard ? "Search clipboard history\u{2026}" : "Search apps, commands, clipboard\u{2026}",
-                text: $viewModel.query
-            )
-                .textFieldStyle(.plain)
-                .font(.system(size: 20))
-                .padding(14)
-                .focused($searchFieldIsFocused)
-                .onChange(of: viewModel.query) { _ in
-                    viewModel.recomputeItems()
-                }
-                .onChange(of: viewModel.focusToken) { _ in
-                    searchFieldIsFocused = true
-                }
-
-            Divider()
-
-            if let capture = viewModel.hotkeyCapture {
-                HotkeyCaptureView(state: capture)
-            } else if viewModel.isActionMenuOpen, let item = viewModel.selectedItem {
-                ActionMenuView(
-                    item: item,
-                    selectedIndex: viewModel.actionMenuSelectedIndex,
-                    onSelect: { index in
-                        viewModel.moveActionSelection(by: index - viewModel.actionMenuSelectedIndex)
-                        viewModel.activateActionMenuSelection()
-                    }
-                )
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(viewModel.sections, id: \.0) { section, items in
-                                Text(section.rawValue)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 14)
-                                    .padding(.top, 8)
-                                    .padding(.bottom, 2)
-
-                                ForEach(items) { item in
-                                    PaletteRow(item: item, isSelected: item.id == viewModel.selectedID)
-                                        .contentShape(Rectangle())
-                                        .onTapGesture {
-                                            viewModel.selectedID = item.id
-                                            viewModel.activateSelected()
-                                        }
-                                }
-                            }
-                        }
-                        .padding(.bottom, 8)
-                    }
-                    .frame(maxHeight: PaletteViewModel.maxListHeight)
-                    .onChange(of: viewModel.selectedID) { newValue in
-                        guard let newValue else { return }
-                        proxy.scrollTo(newValue, anchor: nil)
-                    }
-                }
-            }
+            header.frame(height: PaletteLayout.headerHeight)
+                .background(.primary.opacity(0.024))
+            separator
+            panelBody.frame(maxHeight: .infinity)
+            separator
+            footer.frame(height: PaletteLayout.footerHeight)
+                .background(.primary.opacity(0.024))
         }
-        .frame(width: 640)
-        .background(.ultraThinMaterial)
-        .onAppear {
-            searchFieldIsFocused = true
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(colorScheme == .dark ? 0.22 : 0.34))
+        .clipShape(panelShape)
+        .overlay { panelShape.strokeBorder(.primary.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
+        .onChange(of: viewModel.query) { _ in viewModel.searchChanged() }
+        .onChange(of: viewModel.showsSearch) { showsSearch in
+            if !showsSearch { searchFieldIsFocused = false }
         }
     }
-}
 
-private struct PaletteRow: View {
-    let item: PaletteItem
-    let isSelected: Bool
+    private var separator: some View {
+        Rectangle().fill(.primary.opacity(0.09)).frame(height: PaletteLayout.separatorHeight)
+            .accessibilityHidden(true)
+    }
 
-    var body: some View {
-        HStack(spacing: 10) {
-            if let icon = item.icon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 20, height: 20)
-            } else {
-                Color.clear.frame(width: 20, height: 20)
+    private var isClipboard: Bool { viewModel.scopedSection == .clipboard }
+
+    @ViewBuilder
+    private var header: some View {
+        if let capture = viewModel.hotkeyCapture {
+            detailHeader(title: "Assign Hotkey", subtitle: capture.appName, goBack: viewModel.cancelHotkeyCapture)
+        } else if viewModel.isActionMenuOpen, let item = viewModel.selectedItem {
+            detailHeader(title: "Actions", subtitle: item.title, goBack: viewModel.closeActionMenu)
+        } else {
+            HStack(spacing: 13) {
+                Image(systemName: isClipboard ? "clipboard" : "magnifyingglass")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(accent)
+                    .frame(width: 34, height: 34)
+                    .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+
+                let placeholder = isClipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…"
+                TextField(placeholder, text: $viewModel.query, prompt: Text(placeholder).foregroundColor(.primary.opacity(0.85)))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 21, weight: .regular))
+                    .tint(accent)
+                    .focused($searchFieldIsFocused)
+                    .accessibilityLabel(isClipboard ? "Search clipboard history" : "Search Rayvy")
+                    .task(id: viewModel.focusToken) {
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        searchFieldIsFocused = true
+                    }
+
+                if !viewModel.query.isEmpty {
+                    Button {
+                        viewModel.query = ""
+                        searchFieldIsFocused = true
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PaletteButtonStyle())
+                    .accessibilityLabel("Clear search")
+                }
             }
-            Text(item.title)
-                .lineLimit(1)
-            Spacer()
-            if isSelected, !item.actions.isEmpty {
-                Text("\u{2318}K")
-                    .font(.caption)
+            .padding(.horizontal, 19)
+        }
+    }
+
+    private func detailHeader(title: String, subtitle: String, goBack: @escaping () -> Void) -> some View {
+        HStack(spacing: 13) {
+            Button(action: goBack) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 34, height: 34)
+                    .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(PaletteButtonStyle())
+            .accessibilityLabel("Back to results")
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 17, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 19)
+    }
+
+    @ViewBuilder
+    private var panelBody: some View {
+        if let capture = viewModel.hotkeyCapture {
+            captureCard(capture)
+        } else if viewModel.isActionMenuOpen, let item = viewModel.selectedItem {
+            VStack(spacing: 0) {
+                ForEach(Array(item.actions.enumerated()), id: \.element.id) { index, action in
+                    Button {
+                        viewModel.moveActionSelection(by: index - viewModel.actionMenuSelectedIndex)
+                        viewModel.activateActionMenuSelection()
+                    } label: {
+                        ResultRow(title: action.title, symbol: action.symbol, isSelected: index == viewModel.actionMenuSelectedIndex, accent: accent)
+                    }
+                    .buttonStyle(PaletteButtonStyle())
+                    .accessibilityAddTraits(index == viewModel.actionMenuSelectedIndex ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, PaletteLayout.listVerticalPadding)
+        } else {
+            results.id(viewModel.focusToken)
+        }
+    }
+
+    private var results: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Color.clear.frame(height: 0).id(Self.resultsTop)
+                    ForEach(viewModel.sections, id: \.0) { section, items in
+                        let headingHeight = PaletteLayout.headingHeight(for: section)
+                        if headingHeight > 0 {
+                            Text(section.rawValue)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(height: headingHeight)
+                                .padding(.horizontal, 12)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+
+                        ForEach(items) { item in
+                            let isSelected = item.id == viewModel.selectedID
+                            Button {
+                                viewModel.selectedID = item.id
+                                viewModel.activateSelected()
+                            } label: {
+                                ResultRow(
+                                    title: item.displayTitle,
+                                    subtitle: item.subtitle,
+                                    icon: item.icon,
+                                    symbol: item.section.symbol,
+                                    isAppIcon: item.section == .applications,
+                                    multiline: item.section == .clipboard,
+                                    isNotice: item.section == .alerts,
+                                    isSelected: isSelected,
+                                    accent: item.section == .alerts ? noticeColor : accent
+                                )
+                            }
+                            .buttonStyle(PaletteButtonStyle())
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
+                            .id(item.id)
+                        }
+                    }
+                    if !viewModel.hasResults { emptyResults }
+                }
+                .padding(.horizontal, 9)
+            }
+            .scrollIndicators(.never)
+            .padding(.vertical, PaletteLayout.listVerticalPadding)
+            .onAppear {
+                // The first result is already visible at the top, together with any notice.
+                // Restore scroll only when returning to a different result from its actions.
+                if let id = viewModel.selectedID, id != viewModel.firstResultID, viewModel.hasResults {
+                    proxy.scrollTo(id, anchor: .center)
+                }
+            }
+            .onChange(of: viewModel.selectedID) { id in
+                if let id, id != viewModel.firstResultID {
+                    proxy.scrollTo(id)
+                } else {
+                    proxy.scrollTo(Self.resultsTop, anchor: .top)
+                }
+            }
+        }
+    }
+
+    private var emptyResults: some View {
+        let hasQuery = !viewModel.query.isEmpty
+        return VStack(spacing: 6) {
+            Image(systemName: hasQuery ? "magnifyingglass" : (isClipboard ? "doc.on.clipboard" : "rectangle.stack"))
+                .font(.system(size: 20, weight: .medium))
+                .foregroundStyle(accent)
+                .accessibilityHidden(true)
+            Text(hasQuery ? "No results" : (isClipboard ? "No clipboard history yet" : "No items available"))
+                .font(.system(size: 14, weight: .semibold))
+            if hasQuery || isClipboard {
+                Text(hasQuery ? "Try a different search." : "Copied text will appear here.")
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(isSelected ? Color.accentColor.opacity(0.2) : Color.clear)
+        .frame(maxWidth: .infinity)
+        .frame(height: PaletteLayout.emptyHeight)
     }
-}
 
-/// The ⌘K secondary-actions menu for the currently selected item, shown in place of the results
-/// list (not as an overlay) so the panel's height stays exactly `contentHeight`.
-private struct ActionMenuView: View {
-    let item: PaletteItem
-    let selectedIndex: Int
-    let onSelect: (Int) -> Void
+    private func captureCard(_ capture: PaletteViewModel.HotkeyCaptureState) -> some View {
+        HStack(spacing: 15) {
+            Image(systemName: "keyboard")
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(accent)
+                .frame(width: 44, height: 44)
+                .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityHidden(true)
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(item.title)
-                .font(.caption)
+            VStack(alignment: .leading, spacing: 7) {
+                Text(capture.errorMessage ?? "Press a key combination")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(capture.errorMessage == nil ? Color.primary : Color.red)
+                HStack(spacing: 6) {
+                    if let currentKey = capture.currentKey {
+                        Text("Current")
+                        Keycap(label: HotkeySpec.display(currentKey))
+                    } else {
+                        Text("No hotkey assigned")
+                    }
+                }
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-                .padding(.bottom, 2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 19)
+        .frame(maxHeight: .infinity)
+    }
 
-            ForEach(Array(item.actions.enumerated()), id: \.element.id) { index, action in
-                HStack {
-                    Text(action.title)
-                    Spacer()
+    private var footer: some View {
+        HStack(spacing: 11) {
+            if viewModel.hotkeyCapture != nil {
+                Spacer()
+                ShortcutButton(title: "Cancel", key: "esc", action: viewModel.cancelHotkeyCapture)
+            } else if viewModel.isActionMenuOpen {
+                navigationHint
+                Spacer()
+                ShortcutButton(title: "Back", key: "esc", action: viewModel.closeActionMenu)
+                ShortcutButton(title: "Select", key: "↵", accent: accent, action: viewModel.activateActionMenuSelection)
+            } else if let item = viewModel.selectedItem {
+                navigationHint
+                Spacer()
+                if !item.actions.isEmpty {
+                    ShortcutButton(title: "Actions", key: "⌘K", action: viewModel.toggleActionMenu)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(index == selectedIndex ? Color.accentColor.opacity(0.2) : Color.clear)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    onSelect(index)
-                }
+                ShortcutButton(title: item.primaryActionTitle, key: "↵", accent: accent, action: viewModel.activateSelected)
+            } else {
+                Spacer()
+                ShortcutButton(title: "Close", key: "esc", action: viewModel.dismiss)
             }
         }
-        .padding(.bottom, 8)
+        .padding(.horizontal, 16)
+    }
+
+    private var navigationHint: some View {
+        HStack(spacing: 4) {
+            Keycap(label: "↑")
+            Keycap(label: "↓")
+            Text("Navigate")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 3)
+        }
+        .accessibilityHidden(true)
     }
 }
 
-/// The "Assign Hotkey…" screen, shown in place of the results list while `PaletteViewModel`
-/// waits for the next key event (see `PaletteWindowController`'s key monitor).
-private struct HotkeyCaptureView: View {
-    let state: PaletteViewModel.HotkeyCaptureState
+private struct ResultRow: View {
+    let title: String
+    var subtitle: String?
+    var icon: NSImage?
+    let symbol: String
+    var isAppIcon = false
+    var multiline = false
+    var isNotice = false
+    let isSelected: Bool
+    let accent: Color
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Hotkey for \(state.appName)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-            Text(state.errorMessage ?? "Press a key combination\u{2026}")
-                .foregroundStyle(state.errorMessage == nil ? Color.primary : Color.red)
-
-            Text(state.currentKey.map { "Current: \($0)" } ?? "No hotkey assigned yet")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Text("Esc to cancel")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        HStack(spacing: 11) {
+            rowIcon.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(multiline ? 2 : 1)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if isNotice {
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
+        .padding(.horizontal, 10)
+        .frame(height: PaletteLayout.rowHeight)
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(accent.opacity(isSelected ? 0.15 : (isNotice ? 0.08 : 0)))
+        }
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(0.32), lineWidth: 1)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var rowIcon: some View {
+        if isAppIcon, let icon {
+            Image(nsImage: icon).resizable().interpolation(.high).scaledToFit().frame(width: 28, height: 28)
+        } else {
+            Group {
+                if let icon {
+                    Image(nsImage: icon).renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+                }
+            }
+            .foregroundStyle(isSelected || isNotice ? accent : .secondary)
+            .frame(width: 28, height: 28)
+            .background(.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+}
+
+private struct Keycap: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .padding(.horizontal, 4)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 5))
+            .fixedSize()
+    }
+}
+
+private struct ShortcutButton: View {
+    let title: String
+    let key: String
+    var accent: Color?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title).font(.system(size: 11, weight: .semibold))
+                Keycap(label: key).accessibilityHidden(true)
+            }
+            .foregroundStyle(accent ?? .primary)
+            .padding(.horizontal, 7)
+            .frame(height: 27)
+            .background(accent?.opacity(0.10) ?? .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PaletteButtonStyle())
+    }
+}
+
+private struct PaletteButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.72 : 1)
+    }
+}
+
+private extension PaletteItem {
+    var displayTitle: String {
+        guard section == .clipboard else { return title }
+        let preview = title.drop(while: \.isWhitespace).prefix(280).trimmingCharacters(in: .whitespacesAndNewlines)
+        return preview.isEmpty ? "Whitespace" : preview
+    }
+
+    var primaryActionTitle: String {
+        switch section {
+        case .clipboard: PasteSimulator.isAccessibilityTrusted ? "Paste" : "Copy"
+        case .applications, .alerts: "Open"
+        case .commands: "Run"
+        }
+    }
+}
+
+private extension PaletteSection {
+    var symbol: String {
+        switch self {
+        case .alerts: "exclamationmark.triangle"
+        case .applications: "app"
+        case .clipboard: "doc.on.clipboard"
+        case .commands: "command"
+        }
+    }
+}
+
+private extension PaletteAction {
+    var symbol: String {
+        switch id {
+        case "assignHotkey": "keyboard"
+        case "copyBundleID": "doc.on.doc"
+        case "quit": "power"
+        case "remove": "trash"
+        case "reveal": "folder"
+        default: "arrow.right"
+        }
     }
 }
