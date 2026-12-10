@@ -35,6 +35,15 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(config.hotkeys[1], HotkeyEntry(key: "option+b", bundleID: "com.apple.Safari"))
     }
 
+    func testWindowShortcutOverrides() throws {
+        let config = try TOMLDecoder().decode(Config.self, from: """
+        [window_shortcuts]
+        left = "control+left"
+        right = ""
+        """)
+        XCTAssertEqual(config.windowShortcuts, ["left": "control+left", "right": ""])
+    }
+
     func testMissingSectionsFallBackToDefaults() throws {
         let toml = """
         [launcher]

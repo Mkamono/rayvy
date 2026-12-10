@@ -42,6 +42,7 @@ final class PaletteViewModel: ObservableObject {
     /// Called after an action fires to dismiss the palette; passes whether the previously
     /// frontmost app should be reactivated (see `PaletteItem.dismissesToPreviousApp`).
     var onActivate: ((Bool) -> Void)?
+    var onArrangeWindow: ((WindowLayout) -> Void)?
 
     init(appIndex: AppIndex, clipboardHistory: ClipboardHistory, onQuitRayvy: @escaping () -> Void) {
         self.appIndex = appIndex
@@ -113,7 +114,9 @@ final class PaletteViewModel: ObservableObject {
             )
         }
 
-        let commandItems = SystemCommand.makeItems(onQuitRayvy: onQuitRayvy)
+        let commandItems = SystemCommand.makeItems(onQuitRayvy: onQuitRayvy) { [weak self] layout in
+            self?.onArrangeWindow?(layout)
+        }
         let clipboardItems = makeClipboardItems()
 
         let filteredApps = PaletteSearch.filter(appItems, query: query)

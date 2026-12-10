@@ -12,6 +12,7 @@ import KeyboardShortcuts
 final class HotkeyManager {
     private var paletteName: KeyboardShortcuts.Name?
     private var clipboardHistoryName: KeyboardShortcuts.Name?
+    private var windowNames: [WindowLayout: KeyboardShortcuts.Name] = [:]
     private var directHotkeyNames: [String: KeyboardShortcuts.Name] = [:] // bundle ID -> Name
 
     func register(config: Config, onTogglePalette: @escaping () -> Void, onToggleClipboardHistory: @escaping () -> Void) {
@@ -30,9 +31,35 @@ final class HotkeyManager {
             action: onToggleClipboardHistory
         )
         registerDirectHotkeys(config.hotkeys)
+        registerWindowHotkeys(config)
+    }
+
+    private func registerWindowHotkeys(_ config: Config) {
+        var occupied = Set(([config.launcher.hotkey, config.clipboard.hotkey] + config.hotkeys.map(\.key))
+            .compactMap(HotkeySpec.parse))
+        for layout in WindowLayout.allCases {
+            let spec = config.windowShortcuts[layout.rawValue] ?? layout.defaultShortcut
+            guard !spec.isEmpty, let shortcut = HotkeySpec.parse(spec), occupied.insert(shortcut).inserted else {
+                if let name = windowNames[layout] { KeyboardShortcuts.setShortcut(nil, for: name) }
+                if !spec.isEmpty {
+                    logInvalid(spec: spec, context: "window_shortcuts.\(layout.rawValue) (invalid or duplicate)")
+                }
+                continue
+            }
+
+            var name = windowNames[layout]
+            registerSingleHotkey(spec, name: &name, identifier: "rayvy.window.\(layout.rawValue)",
+                                 logContext: "window_shortcuts.\(layout.rawValue)") {
+                WindowActions.apply(layout)
+            }
+            windowNames[layout] = name
+        }
     }
 
     func unregisterAll() {
+        for name in windowNames.values {
+            KeyboardShortcuts.setShortcut(nil, for: name)
+        }
         if let paletteName {
             KeyboardShortcuts.setShortcut(nil, for: paletteName)
         }

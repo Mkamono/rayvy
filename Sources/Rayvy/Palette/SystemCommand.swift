@@ -4,7 +4,10 @@ import Foundation
 enum SystemCommand {
     /// Builds the "Commands" section: system power actions, running-app management, and quitting
     /// Rayvy itself. Recomputed each time the palette opens so the running-app list is current.
-    static func makeItems(onQuitRayvy: @escaping () -> Void) -> [PaletteItem] {
+    static func makeItems(
+        onQuitRayvy: @escaping () -> Void,
+        onArrangeWindow: @escaping (WindowLayout) -> Void
+    ) -> [PaletteItem] {
         var items: [PaletteItem] = [
             PaletteItem(
                 id: "system.sleep",
@@ -68,6 +71,17 @@ enum SystemCommand {
                 action: onQuitRayvy
             )
         ]
+
+        for layout in WindowLayout.allCases {
+            items.append(PaletteItem(
+                id: "window.\(layout.rawValue)",
+                section: .commands,
+                title: layout.title,
+                subtitle: nil,
+                icon: NSImage(systemSymbolName: layout.icon, accessibilityDescription: nil),
+                action: { onArrangeWindow(layout) }
+            ))
+        }
 
         for app in SystemActions.runningApplications() {
             items.append(

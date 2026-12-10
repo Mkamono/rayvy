@@ -75,6 +75,22 @@ bundle_id = "com.mitchellh.ghostty"
 Hotkeyの文字列は修飾キー(`cmd`/`command`、`option`/`alt`、`shift`、`control`/`ctrl`)とキーを `+` で
 つなげる(例: `"cmd+shift+t"`)。不正な値にすると、以前の割り当てをそのまま残さず解除する。
 
+## ウインドウ操作
+
+現在のディスプレイの表示領域に合わせて、手前のウインドウを配置します。パレットでも
+「Fill Screen」「Tile Window Left」「Tile Window Right」「Tile Window Bottom」を実行できます。
+
+| 操作 | 既定のキー |
+| --- | --- |
+| 画面全体に表示 | Option + ↑ |
+| 左半分に配置 | Option + ← |
+| 右半分に配置 | Option + → |
+| 下半分に配置 | Option + ↓ |
+
+設定を変える場合は [window_shortcuts] テーブルの fill、left、right、bottom に
+ショートカットを書きます。空文字にすると、そのショートカットだけが無効になります。
+ウインドウ操作にはRayvyのアクセシビリティ許可が必要です。
+
 ## Direct Hotkeys
 
 `[[hotkeys]]` の各エントリは、パレットを開かずにbundle ID指定でアプリへ直接グローバルショートカットを割り当

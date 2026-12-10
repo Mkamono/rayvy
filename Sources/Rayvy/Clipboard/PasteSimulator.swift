@@ -7,22 +7,9 @@ import Foundation
 enum PasteSimulator {
     private static let vKeyCode: CGKeyCode = 9 // ANSI "v"
 
-    /// Set once `ensureAccessibilityTrust()` has shown the OS permission prompt, so a paste
-    /// attempted again later in the same run (still untrusted) doesn't keep popping it back up —
-    /// `PermissionAlert`'s palette item is the reminder from then on.
-    private static var hasPromptedForAccessibility = false
-
-    /// Whether Rayvy currently has Accessibility permission, which posting synthetic keyboard
-    /// events into another app requires. `PermissionAlert` surfaces a palette item to grant it
-    /// when this is false.
-    static var isAccessibilityTrusted: Bool { AXIsProcessTrusted() }
-
-    /// If Accessibility permission hasn't been granted, this triggers the OS's own permission
-    /// dialog the first time (mirroring how `SystemActions`' AppleScript calls trigger their own
-    /// Automation prompt automatically on first use) and otherwise does nothing — the item is
-    /// still on the pasteboard, so a manual ⌘V still works.
+    @MainActor
     static func pasteIntoFrontmostApp() {
-        guard ensureAccessibilityTrust() else { return }
+        guard AccessibilityPermission.ensureTrust() else { return }
 
         // The palette's hide (which restores focus to the app the paste should land in) is still
         // settling when the caller's action runs, so give it a moment before posting the keys.
@@ -37,14 +24,5 @@ enum PasteSimulator {
             keyDown?.post(tap: .cghidEventTap)
             keyUp?.post(tap: .cghidEventTap)
         }
-    }
-
-    private static func ensureAccessibilityTrust() -> Bool {
-        if isAccessibilityTrusted { return true }
-        guard !hasPromptedForAccessibility else { return false }
-
-        hasPromptedForAccessibility = true
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
-        return AXIsProcessTrustedWithOptions(options)
     }
 }

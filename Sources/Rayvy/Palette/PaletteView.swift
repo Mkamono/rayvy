@@ -446,7 +446,7 @@ private extension PaletteItem {
 
     var primaryActionTitle: String {
         switch section {
-        case .clipboard: PasteSimulator.isAccessibilityTrusted ? "Paste" : "Copy"
+        case .clipboard: AccessibilityPermission.isTrusted ? "Paste" : "Copy"
         case .applications, .alerts: "Open"
         case .commands: "Run"
         }

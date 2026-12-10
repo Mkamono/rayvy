@@ -76,6 +76,11 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         super.init()
 
         panel.delegate = self
+        viewModel.onArrangeWindow = { [weak self] layout in
+            guard let target = self?.previouslyActiveApp else { return }
+            // Let the palette close and reactivate the target before querying its focused window.
+            DispatchQueue.main.async { WindowActions.apply(layout, to: target) }
+        }
 
         viewModel.onActivate = { [weak self] dismissesToPreviousApp in
             self?.hide(restorePreviousApp: dismissesToPreviousApp)
