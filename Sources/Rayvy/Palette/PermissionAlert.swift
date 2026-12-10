@@ -8,7 +8,7 @@ import Foundation
 /// the search query — the point is to stay visible at the top until the user deals with it.
 enum PermissionAlert {
     static func makeItems() -> [PaletteItem] {
-        guard !PasteSimulator.isAccessibilityTrusted else { return [] }
+        guard !AccessibilityPermission.isTrusted else { return [] }
 
         return [
             PaletteItem(
