@@ -102,7 +102,14 @@ enum WindowActions {
         }
 
         let target = layout.target(in: screen.visible)
+        // Some apps clamp the resize to the space remaining at the current origin.
+        let moveFirst = layout == .fill && before.origin != target.origin
+        if moveFirst && !setPosition(target.origin, on: window) {
+            log.error("layout=fill app=\(bundleID, privacy: .public) move failed")
+            return
+        }
         guard setSize(target.size, on: window) else {
+            if moveFirst { _ = setPosition(before.origin, on: window) }
             log.error("layout=\(layout.rawValue, privacy: .public) app=\(bundleID, privacy: .public) resize failed")
             return
         }
