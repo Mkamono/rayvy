@@ -29,13 +29,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = clipboardMonitor
         _ = paletteWindowController
 
-        paletteWindowController.updateConfig(config)
         clipboardMonitor.start()
         hotkeyManager.register(
             config: config,
             onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
             onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() }
         )
+        paletteWindowController.updateConfig(config, labels: hotkeyManager.shortcutLabels)
 
         let watcher = ConfigWatcher { [weak self] newConfig in
             self?.applyConfig(newConfig)
@@ -58,12 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardMonitor.isEnabled = newConfig.clipboard.enabled
         clipboardMonitor.excludedBundleIDs = Set(newConfig.clipboard.excludedBundleIDs)
 
-        paletteWindowController.updateConfig(newConfig)
-
         hotkeyManager.register(
             config: newConfig,
             onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
             onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() }
         )
+        paletteWindowController.updateConfig(config, labels: hotkeyManager.shortcutLabels)
     }
 }

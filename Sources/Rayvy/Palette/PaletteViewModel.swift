@@ -37,6 +37,9 @@ final class PaletteViewModel {
     private let onQuitRayvy: () -> Void
     /// bundle ID -> configured Direct Hotkey spec, kept in sync with `Config.hotkeys` by
     /// `PaletteWindowController.updateConfig(_:)` so "Assign Hotkey…" can show the current binding.
+    private let settingsItems = SettingsPage.pages.map { $0.item() }
+    private var shortcutLabels: [String: String] = [:]
+    var clipboardShortcut: String? { shortcutLabels["clipboard"] }
     private var directHotkeys: [String: String] = [:]
     /// Called after an action fires to dismiss the palette; passes whether the previously
     /// frontmost app should be reactivated (see `PaletteItem.dismissesToPreviousApp`).
@@ -47,6 +50,20 @@ final class PaletteViewModel {
         self.appIndex = appIndex
         self.clipboardHistory = clipboardHistory
         self.onQuitRayvy = onQuitRayvy
+        BrightnessController.shared.onResult = { [weak self] request, result in
+            guard let self, let active = self.brightnessRequest else { return }
+            if case .set = active {
+                guard request == active, self.applyingBrightness else { return }
+                self.applyingBrightness = false
+                if result != nil {
+                    self.dismiss()
+                    return
+                }
+            }
+            self.brightness = result
+            self.brightnessFailed = result == nil
+            self.recomputeItems(keeping: self.selectedID)
+        }
         refreshApplications()
         clipboardItems = makeClipboardItems()
         clipboardHistory.onChange = { [weak self] in
@@ -60,6 +77,9 @@ final class PaletteViewModel {
     /// Each opening starts a new selection. Pass `scopedToClipboard: true`
     /// for the Clipboard History hotkey, which opens straight into a clipboard-only view.
     func reset(scopedToClipboard: Bool = false) {
+        brightness = nil
+        brightnessFailed = false
+        applyingBrightness = false
         query = ""
         alerts = PermissionAlert.makeItems()
         isActionMenuOpen = false
@@ -71,15 +91,24 @@ final class PaletteViewModel {
     // Update results in the same event as the edit, before a following Return.
     func setQuery(_ value: String) {
         guard value != query else { return }
+        let previous = brightnessRequest
+        applyingBrightness = false
+        brightnessFailed = false
         query = value
+        if brightnessRequest == .read && previous != .read {
+            brightness = nil
+            BrightnessController.shared.submit(.read)
+        }
         recomputeItems()
     }
 
     /// Keeps the "Assign Hotkey…" action's displayed current binding in sync with `Config`.
     /// Called by `PaletteWindowController.updateConfig(_:)` on load and every hot-reload.
-    func updateDirectHotkeys(_ entries: [HotkeyEntry]) {
+    func updateDirectHotkeys(_ entries: [HotkeyEntry], labels: [String: String] = [:]) {
+        shortcutLabels = labels
         directHotkeys = Dictionary(entries.map { ($0.bundleID, $0.key) }, uniquingKeysWith: { _, latest in latest })
         refreshApplications()
+        if showsSearch { recomputeItems(keeping: selectedID) }
     }
 
     // Keep the displayed rows stable while the user is choosing an action.
@@ -90,6 +119,44 @@ final class PaletteViewModel {
         commandItems = SystemCommand.makeItems(runningApps: running, onQuitRayvy: onQuitRayvy) { [weak self] layout in
             self?.onArrangeWindow?(layout)
         }
+        for index in commandItems.indices {
+            commandItems[index].shortcut = shortcutLabels[commandItems[index].id]
+        }
+    }
+
+    private var brightnessRequest: MonitorBrightness.Request? {
+        scopedSection == nil ? MonitorBrightness.Request.parse(query) : nil
+    }
+    private var brightness: Int?
+    private var applyingBrightness = false
+    private var brightnessFailed = false
+
+    func adjustBrightness(by delta: Int) -> Bool {
+        guard selectedID == "system.brightness", brightnessRequest == .read else { return false }
+        BrightnessController.shared.submit(.step(delta))
+        return true
+    }
+
+    private func brightnessItem(_ request: MonitorBrightness.Request) -> PaletteItem {
+        let title: String
+        let hint: String
+        let level: Int?
+        if case .set(let percent) = request {
+            title = "Set Brightness to \(percent)%"
+            hint = applyingBrightness ? "Applying…" :
+                (brightnessFailed ? "Could not verify · Return to retry" : "Return to apply")
+            level = percent
+        } else {
+            title = brightness.map { "Brightness   \($0)%" } ?? "Brightness"
+            hint = brightnessFailed ? "Display unavailable · Return to retry" :
+                (brightness == nil ? "Reading display…" : "←  →   Adjust by 5%    ·    brightness 80")
+            level = brightness
+        }
+        let keys = ["brightness.down", "brightness.up"].compactMap { shortcutLabels[$0] }
+        return PaletteItem(id: "system.brightness", section: .commands, title: title, subtitle: hint,
+                           icon: NSImage(systemSymbolName: "sun.max", accessibilityDescription: nil),
+                           shortcut: request == .read && !keys.isEmpty ? keys.joined(separator: "   ") : nil,
+                           brightnessLevel: level, action: { BrightnessController.shared.submit(request) })
     }
 
     private var appItems: [PaletteItem] = []
@@ -109,9 +176,18 @@ final class PaletteViewModel {
         }
         if scopedSection == .clipboard {
             append(.clipboard, clipboardItems, limit: clipboardItems.count)
+        } else if let request = brightnessRequest {
+            sections.append((.commands, [brightnessItem(request)]))
         } else {
             append(.applications, appItems, limit: 10)
             append(.commands, commandItems, limit: 5)
+            if !query.isEmpty {
+                if ["settings", "system settings"].contains(query.lowercased()) {
+                    sections.append((.settings, settingsItems))
+                } else {
+                    append(.settings, settingsItems, limit: settingsItems.count)
+                }
+            }
             append(.clipboard, clipboardItems, limit: 5)
         }
         flatItems = sections.flatMap { $0.1 }
@@ -147,6 +223,7 @@ final class PaletteViewModel {
                 section: .applications,
                 title: app.name,
                 subtitle: nil,
+                shortcut: directHotkeys[app.id].flatMap(HotkeySpec.parse)?.description,
                 loadIcon: { app.icon },
                 actions: actions,
                 action: { AppLauncher.launch(app) }
@@ -193,6 +270,15 @@ final class PaletteViewModel {
 
     func activateSelected() {
         guard let item = selectedItem else { return }
+        if item.id == "system.brightness", let request = brightnessRequest {
+            if request == .read && brightness != nil { dismiss(); return }
+            guard !applyingBrightness else { return }
+            applyingBrightness = request != .read
+            brightnessFailed = false
+            recomputeItems(keeping: item.id)
+            item.action()
+            return
+        }
         item.action()
         onActivate?(item.dismissesToPreviousApp)
     }

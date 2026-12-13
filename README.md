@@ -79,6 +79,24 @@ bundle_id = "com.mitchellh.ghostty"
 Hotkeyの文字列は修飾キー(`cmd`/`command`、`option`/`alt`、`shift`、`control`/`ctrl`)とキーを `+` で
 つなげる(例: `"cmd+shift+t"`)。不正な値にすると、以前の割り当てをそのまま残さず解除する。
 
+## 外部モニターの明るさ
+
+Apple Silicon MacにDDC/CI対応の外部モニターを1台接続して使用します。
+パレットに `br`、`brightness`、`明るさ` のいずれかを入力すると現在値を表示します。
+左右キーで5%ずつ変更できます。`br 80` のように0〜100の数値を指定してReturnで適用します。
+
+パレットを開かずに Control + Option + Command + ↑ / ↓ でも5%ずつ調整できます。
+以下の設定でキーを変更できます。空文字で無効になります。
+
+```toml
+[brightness_shortcuts]
+up = "control+option+cmd+up"
+down = "control+option+cmd+down"
+```
+
+モニターのDDC/CI設定とケーブルやドックの対応を確認してください。
+macOSの非公開IOKit APIを利用するため、OSの変更により動作しなくなる可能性があります。
+
 ## ウインドウ操作
 
 現在のディスプレイの表示領域に合わせて、手前のウインドウを配置します。パレットでも
@@ -142,3 +160,11 @@ xattr -d com.apple.quarantine /Applications/Rayvy.app
 
 **`config.toml`を編集したらHotkeyが効かなくなった** — Hotkeyの文字列にtypoがないか確認する。認識できない
 修飾キーやキーを指定すると、以前の値を残さずその場でバインドが解除される(上記「設定」参照)。
+
+## システム設定とショートカット表示
+
+パレットに `設定` または `settings` と入力すると、よく使うmacOSの設定ページを一覧表示します。
+`wifi`、`マイク`、`display`、`ログイン項目`、`権限` などでも検索できます。Returnで該当ページを開きます。
+
+アプリ、ウインドウ配置、外部モニターの輝度調整は、割り当てたキーを検索結果の右端に表示します。
+クリップボード履歴を開くキーは履歴の見出しに表示します。

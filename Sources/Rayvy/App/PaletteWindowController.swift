@@ -95,8 +95,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// Forwards `Config.hotkeys` to the view model so "Assign Hotkey…" can show the current
     /// binding. Called on initial load and every hot-reload — see `AppDelegate`.
-    func updateConfig(_ config: Config) {
-        viewModel.updateDirectHotkeys(config.hotkeys)
+    func updateConfig(_ config: Config, labels: [String: String]) {
+        viewModel.updateDirectHotkeys(config.hotkeys, labels: labels)
     }
 
     func toggle() {
@@ -191,6 +191,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                     self.hide()
                 }
                 return nil
+            case 123, 124:
+                return self.viewModel.adjustBrightness(by: event.keyCode == 123 ? -5 : 5) ? nil : event
             case 125: // Down arrow
                 if self.viewModel.isActionMenuOpen {
                     self.viewModel.moveActionSelection(by: 1)

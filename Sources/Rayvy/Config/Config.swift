@@ -54,12 +54,14 @@ struct Config: Equatable, Decodable {
     var launcher: LauncherConfig = LauncherConfig()
     var clipboard: ClipboardConfig = ClipboardConfig()
     var hotkeys: [HotkeyEntry] = []
+    var brightnessShortcuts: [String: String] = [:]
     var windowShortcuts: [String: String] = [:]
 
     enum CodingKeys: String, CodingKey {
         case launcher
         case clipboard
         case hotkeys
+        case brightnessShortcuts = "brightness_shortcuts"
         case windowShortcuts = "window_shortcuts"
     }
 
@@ -70,6 +72,7 @@ struct Config: Equatable, Decodable {
         self.launcher = try container.decodeIfPresent(LauncherConfig.self, forKey: .launcher) ?? LauncherConfig()
         self.clipboard = try container.decodeIfPresent(ClipboardConfig.self, forKey: .clipboard) ?? ClipboardConfig()
         self.hotkeys = try container.decodeIfPresent([HotkeyEntry].self, forKey: .hotkeys) ?? []
+        self.brightnessShortcuts = try container.decodeIfPresent([String: String].self, forKey: .brightnessShortcuts) ?? [:]
         self.windowShortcuts = try container.decodeIfPresent([String: String].self, forKey: .windowShortcuts) ?? [:]
     }
 

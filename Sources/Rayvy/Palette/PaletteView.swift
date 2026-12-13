@@ -16,6 +16,8 @@ private extension NSColor {
 }
 
 private final class ResultCell: NSTableCellView {
+    private let shortcut = NSTextField(labelWithString: "")
+    private let meter = NSLevelIndicator()
     private let glyph = NSImageView()
     private let title = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
@@ -29,14 +31,33 @@ private final class ResultCell: NSTableCellView {
         detail.lineBreakMode = .byTruncatingTail
         detail.font = .systemFont(ofSize: 11)
         detail.textColor = .secondaryLabelColor
-        [glyph, title, detail].forEach(addSubview)
+        meter.levelIndicatorStyle = .continuousCapacity
+        meter.maxValue = 100
+        meter.fillColor = .mintInk
+        shortcut.font = .systemFont(ofSize: 12, weight: .medium)
+        shortcut.alignment = .center
+        shortcut.wantsLayer = true
+        shortcut.layer?.cornerRadius = 5
+        shortcut.layer?.masksToBounds = true
+        [glyph, title, detail, meter, shortcut].forEach(addSubview)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(_ text: String, subtitle: String?, image: NSImage?, selected: Bool,
-                   app: Bool = false, notice: Bool = false, multiline: Bool = false) {
+                   keys: String? = nil, level: Int? = nil, app: Bool = false, notice: Bool = false, multiline: Bool = false) {
+        meter.isHidden = level == nil
+        meter.integerValue = level ?? 0
         let accent: NSColor = notice ? .systemOrange : .mintInk
+        shortcut.isHidden = keys == nil
+        shortcut.stringValue = keys ?? ""
+        shortcut.textColor = selected ? accent : .secondaryLabelColor
+        shortcut.layer?.backgroundColor = (selected ? accent : NSColor.labelColor).withAlphaComponent(0.08).cgColor
+        let keyWidth = keys == nil ? 0 : ceil(shortcut.intrinsicContentSize.width) + 14
+        shortcut.frame = NSRect(x: 562 - keyWidth, y: 13, width: keyWidth, height: 20)
+        let right = keys == nil ? 562 : 550 - keyWidth
+        meter.frame = NSRect(x: 312, y: 18, width: max(0, right - 312), height: 10)
+        let textWidth = (level == nil ? right : 304) - 48
         layer?.backgroundColor = accent.withAlphaComponent(selected ? 0.15 : (notice ? 0.08 : 0)).cgColor
         layer?.borderWidth = selected ? 1 : 0
         layer?.borderColor = accent.withAlphaComponent(0.32).cgColor
@@ -49,9 +70,9 @@ private final class ResultCell: NSTableCellView {
         title.maximumNumberOfLines = multiline ? 2 : 1
         title.cell?.wraps = multiline
         title.cell?.truncatesLastVisibleLine = true
-        let height = multiline ? min(38, title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 525, height: 38)).height ?? 19) : 19
-        title.frame = NSRect(x: 48, y: subtitle == nil ? (46-height)/2 : 22, width: 525, height: height)
-        detail.frame = NSRect(x: 48, y: 6, width: 525, height: 15)
+        let height = multiline ? min(38, title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: textWidth, height: 38)).height ?? 19) : 19
+        title.frame = NSRect(x: 48, y: subtitle == nil ? (46-height)/2 : 22, width: textWidth, height: height)
+        detail.frame = NSRect(x: 48, y: 6, width: textWidth, height: 15)
         detail.stringValue = subtitle ?? ""
         detail.isHidden = subtitle == nil
     }
@@ -67,7 +88,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         var identity: String {
             switch self {
             case .heading(let text): return "header." + text
-            case .result(_, let item): return item.id
+            case .result(_, let item): return item.id + (item.shortcut ?? "")
             case .action(_, let action): return action.id + action.title
             case .empty(let title, let detail): return title + detail
             }
@@ -247,7 +268,10 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
                 badge.image = NSImage(systemSymbolName: clipboard ? "clipboard" : "magnifyingglass", accessibilityDescription: nil)
             }
             for (section, items) in model.sections {
-                if section != .alerts { rows.append(.heading(section.rawValue)) }
+                if section != .alerts {
+                    let keys = section == .clipboard ? model.clipboardShortcut : nil
+                    rows.append(.heading(section.rawValue + (keys.map { "    " + $0 } ?? "")))
+                }
                 for item in items {
                     rows.append(.result(resultRows.count, item))
                     resultRows.append(rows.count - 1)
@@ -266,6 +290,9 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         if lastLayout != layout {
             lastLayout = layout
             table.reloadData()
+        } else if model.selectedID == "system.brightness" {
+            // The monitor reports asynchronously without changing the row ID.
+            refreshCell(highlighted)
         } else if oldHighlight != highlighted {
             refreshCell(oldHighlight)
             refreshCell(highlighted)
@@ -344,7 +371,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         switch rows[row] {
         case .result(_, let item):
             cell.configure(item.displayTitle, subtitle: item.subtitle, image: item.loadIcon?() ?? item.icon,
-                           selected: selected, app: item.section == .applications,
+                           selected: selected, keys: item.shortcut, level: item.brightnessLevel, app: item.section == .applications,
                            notice: item.section == .alerts, multiline: item.section == .clipboard)
         case .action(_, let action):
             cell.configure(action.title, subtitle: nil, image: NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil), selected: selected)

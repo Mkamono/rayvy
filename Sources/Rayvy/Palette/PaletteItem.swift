@@ -5,6 +5,7 @@ enum PaletteSection: String, CaseIterable {
     case alerts = "Alerts"
     case applications = "Applications"
     case commands = "Commands"
+    case settings = "System Settings"
     case clipboard = "Clipboard History"
 }
 
@@ -31,6 +32,9 @@ struct PaletteItem: Identifiable {
     let title: String
     let subtitle: String?
     var icon: NSImage?
+    var searchTerms: String?
+    var shortcut: String?
+    var brightnessLevel: Int?
     var loadIcon: (() -> NSImage?)?
     var actions: [PaletteAction] = []
     /// See `PaletteAction.dismissesToPreviousApp` — same rationale, for the primary Enter action.
@@ -52,7 +56,7 @@ enum PaletteSearch {
             }
             return text.range(of: query, options: .caseInsensitive) != nil
         }
-        return contains(item.title) || item.subtitle.map(contains) == true
+        return contains(item.title) || item.subtitle.map(contains) == true || item.searchTerms.map(contains) == true
     }
 
     static func filter(_ items: [PaletteItem], query: String) -> [PaletteItem] {
