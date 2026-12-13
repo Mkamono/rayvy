@@ -15,6 +15,10 @@ Global Hotkey → Command Palette → Apps / Clipboard History / System Commands
 意図的に小さく保っている — 高度なfuzzy searchも、GUI設定画面も、プラグインも、Cloud Syncもない。
 詳しい設計と明示的なスコープ外一覧は [`SPEC.md`](SPEC.md) を参照。
 
+パレットは608 × 482ポイントの固定サイズ。通常画面にはアプリ10件、コマンド5件、履歴5件まで表示する。
+文字を入力すると、表示枠の外も含めて検索する。履歴専用画面では保存した全件が表示対象になる。
+アプリの起動・終了や履歴の更新は、次の入力またはパレットを開き直したときに反映する。
+
 ## インストール
 
 [mise](https://mise.jdx.dev) 経由:

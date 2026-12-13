@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         clipboardMonitor.stop()
+        clipboardHistory.flush()
         hotkeyManager.unregisterAll()
         configWatcher?.stop()
     }
@@ -57,7 +58,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardMonitor.isEnabled = newConfig.clipboard.enabled
         clipboardMonitor.excludedBundleIDs = Set(newConfig.clipboard.excludedBundleIDs)
 
-        appIndex.refresh()
         paletteWindowController.updateConfig(newConfig)
 
         hotkeyManager.register(

@@ -1,6 +1,4 @@
 import AppKit
-import Combine
-import SwiftUI
 
 /// A borderless `NSPanel` normally can't become the key window (Apple's default is `false` unless
 /// the panel is titled), which would leave the search field unable to receive keyboard focus.
@@ -18,17 +16,11 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     private var previouslyActiveApp: NSRunningApplication?
     private var previousInputSourceID: String?
     private var keyEventMonitor: Any?
-    private var cancellables = Set<AnyCancellable>()
+    private let palette: PaletteView
     // Guards against `hide()` re-entering itself: ordering the panel out below can synchronously
     // trigger `windowDidResignKey`, which would otherwise call back into `hide()` mid-call and
     // null out `previouslyActiveApp` before the outer call gets to read it.
     private var isHiding = false
-
-    // The panel's on-screen position is fixed once per `show()` and only its height changes as
-    // results come and go, so it grows/shrinks downward from a stable top edge instead of
-    // re-centering (which would make the search field jump around while typing).
-    private var anchorX: CGFloat?
-    private var anchorTopY: CGFloat?
 
     var isVisible: Bool { panel.isVisible }
 
@@ -41,7 +33,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         self.viewModel = viewModel
 
         let panel = KeyablePanel(
-            contentRect: NSRect(x: 0, y: 0, width: PaletteLayout.width, height: PaletteLayout.chromeHeight),
+            contentRect: NSRect(x: 0, y: 0, width: PaletteLayout.width, height: PaletteLayout.height),
             styleMask: [.borderless, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -63,13 +55,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         backdrop.layer?.cornerCurve = .continuous
         backdrop.layer?.masksToBounds = true
 
-        let hostingView = NSHostingView(rootView: PaletteView(viewModel: viewModel))
-        // The view model drives the panel height. SwiftUI reports a new ideal size later in the
-        // update cycle, so it must not independently size the window from the previous layout.
-        hostingView.sizingOptions = []
-        hostingView.frame = backdrop.bounds
-        hostingView.autoresizingMask = [.width, .height]
-        backdrop.addSubview(hostingView)
+        palette = PaletteView(viewModel: viewModel)
+        backdrop.addSubview(palette)
         panel.contentView = backdrop
         self.panel = panel
 
@@ -86,11 +73,15 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             self?.hide(restorePreviousApp: dismissesToPreviousApp)
         }
 
-        viewModel.$contentHeight
-            .sink { [weak self] height in
-                self?.resize(to: height)
-            }
-            .store(in: &cancellables)
+        let center = NSWorkspace.shared.notificationCenter
+        for event in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+                      NSWorkspace.didWakeNotification] {
+            center.addObserver(self, selector: #selector(workspaceChanged(_:)), name: event, object: nil)
+        }
+    }
+
+    @objc private func workspaceChanged(_ notification: Notification) {
+        viewModel.refreshApplications()
     }
 
     /// Clicking outside the panel (or ⌘-Tabbing away) makes another window key, which resigns key
@@ -138,16 +129,16 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         previousInputSourceID = InputSourceSwitcher.switchToAlphabetInput()
 
         if let screenFrame = NSScreen.main?.visibleFrame {
-            anchorX = screenFrame.midX - PaletteLayout.width / 2
-            anchorTopY = screenFrame.midY + screenFrame.height * 0.15 + PaletteLayout.headerHeight / 2
+            let top = screenFrame.midY + screenFrame.height * 0.15 + PaletteLayout.headerHeight / 2
+            panel.setFrameOrigin(NSPoint(x: screenFrame.midX - PaletteLayout.width / 2,
+                                         y: max(screenFrame.minY, top - PaletteLayout.height)))
         }
 
-        // Triggers `viewModel.$contentHeight`, which resizes the panel to fit before it's shown.
         viewModel.reset(scopedToClipboard: scopedToClipboard)
 
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
-        panel.recalculateKeyViewLoop()
+        palette.focusSearch()
         installKeyEventMonitor()
     }
 
@@ -168,18 +159,6 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         previouslyActiveApp = nil
         InputSourceSwitcher.restore(to: previousInputSourceID)
         previousInputSourceID = nil
-    }
-
-    private func resize(to height: CGFloat) {
-        guard let anchorX, let anchorTopY else { return }
-
-        let newFrame = NSRect(
-            x: anchorX,
-            y: anchorTopY - height,
-            width: PaletteLayout.width,
-            height: height
-        )
-        panel.setFrame(newFrame, display: panel.isVisible)
     }
 
     private func installKeyEventMonitor() {

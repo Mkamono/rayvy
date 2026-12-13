@@ -3,8 +3,9 @@ import Foundation
 
 enum SystemCommand {
     /// Builds the "Commands" section: system power actions, running-app management, and quitting
-    /// Rayvy itself. Recomputed each time the palette opens so the running-app list is current.
+    /// Rayvy itself. Updated on workspace changes.
     static func makeItems(
+        runningApps: [NSRunningApplication],
         onQuitRayvy: @escaping () -> Void,
         onArrangeWindow: @escaping (WindowLayout) -> Void
     ) -> [PaletteItem] {
@@ -83,7 +84,7 @@ enum SystemCommand {
             ))
         }
 
-        for app in SystemActions.runningApplications() {
+        for app in runningApps {
             items.append(
                 PaletteItem(
                     id: "system.quit.\(app.bundleIdentifier ?? app.processIdentifier.description)",

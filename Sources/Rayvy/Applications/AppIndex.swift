@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-struct InstalledApp: Identifiable, Equatable {
+final class InstalledApp: Identifiable, Equatable {
     let id: String // bundle identifier
     let name: String
     let url: URL
@@ -10,13 +10,17 @@ struct InstalledApp: Identifiable, Equatable {
         lhs.id == rhs.id
     }
 
-    var icon: NSImage {
-        NSWorkspace.shared.icon(forFile: url.resolvingSymlinksInPath().path)
+    init(id: String, name: String, url: URL) {
+        self.id = id
+        self.name = name
+        self.url = url
     }
+
+    fileprivate(set) var icon = NSImage(systemSymbolName: "app", accessibilityDescription: nil)
 }
 
 /// Enumerates installed applications by scanning the standard application directories.
-/// Results are cached in memory; call `refresh()` to rebuild (e.g. on config reload).
+/// Directory changes trigger a debounced rescan.
 final class AppIndex {
     private static let searchDirectories: [URL] = [
         URL(fileURLWithPath: "/Applications"),
@@ -27,9 +31,32 @@ final class AppIndex {
 
     private(set) var apps: [InstalledApp] = []
 
+    var onRefresh: (() -> Void)?
+    var onIconsReady: (() -> Void)?
+    private var watchers: [DispatchSourceFileSystemObject] = []
+    private var pending: DispatchWorkItem?
+    private let iconQueue = DispatchQueue(label: "dev.rayvy.icons", qos: .utility)
+
     init() {
         refresh()
+        for directory in Self.searchDirectories {
+            let fd = open(directory.path, O_EVTONLY)
+            guard fd >= 0 else { continue }
+            let watcher = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+            watcher.setCancelHandler { close(fd) }
+            watcher.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.pending?.cancel()
+                let work = DispatchWorkItem { [weak self] in self?.refresh() }
+                self.pending = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+            }
+            watchers.append(watcher)
+            watcher.resume()
+        }
     }
+
+    deinit { watchers.forEach { $0.cancel() } }
 
     func refresh() {
         var seen = Set<String>()
@@ -52,6 +79,18 @@ final class AppIndex {
 
         results.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         apps = results
+        onRefresh?()
+        // Resolve paths and ask Icon Services off the input thread. Only the main queue
+        // publishes images, and a superseded scan cannot overwrite a newer one.
+        let batch = results
+        iconQueue.async { [weak self] in
+            let images = batch.map { NSWorkspace.shared.icon(forFile: $0.url.resolvingSymlinksInPath().path) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.apps.first === batch.first else { return }
+                for (app, image) in zip(batch, images) { app.icon = image }
+                self.onIconsReady?()
+            }
+        }
     }
 
     private static func makeInstalledApp(at url: URL) -> InstalledApp? {

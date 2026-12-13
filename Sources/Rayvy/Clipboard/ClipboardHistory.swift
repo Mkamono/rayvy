@@ -4,7 +4,9 @@ import Foundation
 /// Holds clipboard history in memory and persists it as JSON. Deduplicates by text (moving the
 /// existing entry to the front instead of adding a second copy) and trims to `maxItems`.
 final class ClipboardHistory {
+    var onChange: (() -> Void)?
     private(set) var items: [ClipboardItem] = []
+    private let writes = DispatchQueue(label: "dev.rayvy.history", qos: .utility)
     var maxItems: Int
     private let storageURL: URL
 
@@ -52,7 +54,14 @@ final class ClipboardHistory {
         }
     }
 
+    func flush() { writes.sync {} }
+
     private func save() {
+        writes.async { [items, storageURL] in Self.write(items, to: storageURL) }
+        onChange?()
+    }
+
+    private static func write(_ items: [ClipboardItem], to storageURL: URL) {
         do {
             let directory = storageURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

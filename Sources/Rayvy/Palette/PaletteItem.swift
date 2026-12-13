@@ -30,7 +30,8 @@ struct PaletteItem: Identifiable {
     let section: PaletteSection
     let title: String
     let subtitle: String?
-    let icon: NSImage?
+    var icon: NSImage?
+    var loadIcon: (() -> NSImage?)?
     var actions: [PaletteAction] = []
     /// See `PaletteAction.dismissesToPreviousApp` — same rationale, for the primary Enter action.
     var dismissesToPreviousApp: Bool = true
@@ -42,16 +43,20 @@ enum PaletteSearch {
     /// Intentionally not a fuzzy matcher — see SPEC's "単純な文字列一致".
     static func matches(_ item: PaletteItem, query: String) -> Bool {
         guard !query.isEmpty else { return true }
-        if item.title.range(of: query, options: .caseInsensitive) != nil {
-            return true
+        // NSString quickly rejects misses in long clipboard entries. Swift makes
+        // the final decision because a UTF-16 match may split a grapheme cluster.
+        func contains(_ text: String) -> Bool {
+            if query.utf8.allSatisfy({ $0 < 128 }),
+               (text as NSString).range(of: query, options: .caseInsensitive).location == NSNotFound {
+                return false
+            }
+            return text.range(of: query, options: .caseInsensitive) != nil
         }
-        if let subtitle = item.subtitle, subtitle.range(of: query, options: .caseInsensitive) != nil {
-            return true
-        }
-        return false
+        return contains(item.title) || item.subtitle.map(contains) == true
     }
 
     static func filter(_ items: [PaletteItem], query: String) -> [PaletteItem] {
-        items.filter { matches($0, query: query) }
+        guard !query.isEmpty else { return items }
+        return items.filter { matches($0, query: query) }
     }
 }

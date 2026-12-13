@@ -32,4 +32,14 @@ final class SearchTests: XCTestCase {
         let result = PaletteSearch.filter(items, query: "t")
         XCTAssertEqual(Set(result.map(\.id)), Set(["2", "3"]))
     }
+
+    func testUnicodeMatchesFoundationSearch() {
+        for title in ["日本語 Safari", "café", "cafe\u{301}", "ß", "Ångström", "👩‍💻", "ＡＢＣ"] {
+            let item = makeItem(id: "sample", title: title)
+            for term in ["日本", "sAF", "CAFE", "CAFÉ", "ss", "Å", "👩", "Ａ", "abc"] {
+                XCTAssertEqual(PaletteSearch.matches(item, query: term),
+                               title.range(of: term, options: .caseInsensitive) != nil)
+            }
+        }
+    }
 }

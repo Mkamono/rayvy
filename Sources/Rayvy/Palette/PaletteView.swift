@@ -1,439 +1,357 @@
 import AppKit
-import SwiftUI
 
-/// The AppKit panel and SwiftUI content use the same measurements when the results resize.
 enum PaletteLayout {
     static let width: CGFloat = 608
-    static let cornerRadius: CGFloat = 22
+    static let height: CGFloat = 482
     static let headerHeight: CGFloat = 68
-    static let footerHeight: CGFloat = 46
-    static let separatorHeight: CGFloat = 1
-    static let chromeHeight = headerHeight + footerHeight + separatorHeight * 2
-    static let rowHeight: CGFloat = 46
-    static let listVerticalPadding: CGFloat = 8
-    static let maxListHeight: CGFloat = 374
-    static let emptyHeight: CGFloat = 112
-    static let captureHeight: CGFloat = 128
+    static let cornerRadius: CGFloat = 22
+}
 
-    static func headingHeight(for section: PaletteSection) -> CGFloat {
-        section == .alerts ? 0 : 28
-    }
-
-    static func resultsHeight(for sections: [(PaletteSection, [PaletteItem])], showsEmptyState: Bool) -> CGFloat {
-        var height = listVerticalPadding * 2 + (showsEmptyState ? emptyHeight : 0)
-        for (section, items) in sections {
-            let heading = headingHeight(for: section)
-            let available = maxListHeight - height - heading
-            guard available >= rowHeight else { break }
-
-            let visibleRows = min(items.count, Int(available / rowHeight))
-            height += heading + CGFloat(visibleRows) * rowHeight
-            if visibleRows < items.count { break }
-        }
-        return height
+private extension NSColor {
+    static let mintInk = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.51, green: 0.82, blue: 0.73, alpha: 1)
+            : NSColor(srgbRed: 0.10, green: 0.40, blue: 0.33, alpha: 1)
     }
 }
 
-struct PaletteView: View {
-    private static let resultsTop = "rayvy.results.top"
+private final class ResultCell: NSTableCellView {
+    private let glyph = NSImageView()
+    private let title = NSTextField(labelWithString: "")
+    private let detail = NSTextField(labelWithString: "")
 
-    @ObservedObject var viewModel: PaletteViewModel
-    @Environment(\.colorScheme) private var colorScheme
-    @FocusState private var searchFieldIsFocused: Bool
-
-    private var accent: Color {
-        colorScheme == .dark
-            ? Color(red: 0.51, green: 0.82, blue: 0.73)
-            : Color(red: 0.10, green: 0.40, blue: 0.33)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        glyph.imageScaling = .scaleProportionallyUpOrDown
+        title.lineBreakMode = .byTruncatingTail
+        detail.lineBreakMode = .byTruncatingTail
+        detail.font = .systemFont(ofSize: 11)
+        detail.textColor = .secondaryLabelColor
+        [glyph, title, detail].forEach(addSubview)
     }
 
-    private var panelShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: PaletteLayout.cornerRadius, style: .continuous)
-    }
+    required init?(coder: NSCoder) { fatalError() }
 
-    private var noticeColor: Color {
-        colorScheme == .dark
-            ? Color(red: 0.94, green: 0.76, blue: 0.51)
-            : Color(red: 0.53, green: 0.33, blue: 0.12)
+    func configure(_ text: String, subtitle: String?, image: NSImage?, selected: Bool,
+                   app: Bool = false, notice: Bool = false, multiline: Bool = false) {
+        let accent: NSColor = notice ? .systemOrange : .mintInk
+        layer?.backgroundColor = accent.withAlphaComponent(selected ? 0.15 : (notice ? 0.08 : 0)).cgColor
+        layer?.borderWidth = selected ? 1 : 0
+        layer?.borderColor = accent.withAlphaComponent(0.32).cgColor
+        glyph.frame = app ? NSRect(x: 10, y: 9, width: 28, height: 28)
+                          : NSRect(x: 16, y: 15, width: 16, height: 16)
+        glyph.image = image
+        glyph.contentTintColor = app ? nil : (selected || notice ? accent : .secondaryLabelColor)
+        title.stringValue = text
+        title.font = .systemFont(ofSize: 14, weight: selected ? .semibold : .medium)
+        title.maximumNumberOfLines = multiline ? 2 : 1
+        title.cell?.wraps = multiline
+        title.cell?.truncatesLastVisibleLine = true
+        let height = multiline ? min(38, title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 525, height: 38)).height ?? 19) : 19
+        title.frame = NSRect(x: 48, y: subtitle == nil ? (46-height)/2 : 22, width: 525, height: height)
+        detail.frame = NSRect(x: 48, y: 6, width: 525, height: 15)
+        detail.stringValue = subtitle ?? ""
+        detail.isHidden = subtitle == nil
     }
+}
 
-    var body: some View {
-        VStack(spacing: 0) {
-            header.frame(height: PaletteLayout.headerHeight)
-                .background(.primary.opacity(0.024))
-            separator
-            panelBody.frame(maxHeight: .infinity)
-            separator
-            footer.frame(height: PaletteLayout.footerHeight)
-                .background(.primary.opacity(0.024))
+final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    private enum Row {
+        case heading(String)
+        case result(Int, PaletteItem)
+        case action(Int, PaletteAction)
+        case empty(String, String)
+
+        var identity: String {
+            switch self {
+            case .heading(let text): return "header." + text
+            case .result(_, let item): return item.id
+            case .action(_, let action): return action.id + action.title
+            case .empty(let title, let detail): return title + detail
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(colorScheme == .dark ? 0.22 : 0.34))
-        .clipShape(panelShape)
-        .overlay { panelShape.strokeBorder(.primary.opacity(0.14), lineWidth: 1).allowsHitTesting(false) }
-        .onChange(of: viewModel.query) { _ in viewModel.searchChanged() }
-        .onChange(of: viewModel.showsSearch) { showsSearch in
-            if !showsSearch { searchFieldIsFocused = false }
+    }
+    private let model: PaletteViewModel
+    private let search = NSTextField()
+    private let badge = NSImageView()
+    private let clear = NSButton()
+    private let back = NSButton()
+    private let heading = NSTextField(labelWithString: "")
+    private let subtitle = NSTextField(labelWithString: "")
+    private let scroll = NSScrollView()
+    private let table = NSTableView()
+    private let hint = NSTextField(labelWithString: "↑  ↓   Navigate")
+    private let primary = NSButton()
+    private let secondary = NSButton()
+    private var lastLayout: [String] = []
+    private var rows: [Row] = []
+    private var resultRows: [Int] = []
+    private var highlighted: Int?
+
+    init(viewModel: PaletteViewModel) {
+        model = viewModel
+        super.init(frame: NSRect(x: 0, y: 0, width: PaletteLayout.width, height: PaletteLayout.height))
+        wantsLayer = true
+        layer?.cornerRadius = PaletteLayout.cornerRadius
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 1
+        updateColors()
+        for y in [46, 413] {
+            let line = NSBox(frame: NSRect(x: 0, y: y, width: 608, height: 1))
+            line.boxType = .separator
+            addSubview(line)
+        }
+        badge.frame = NSRect(x: 25, y: 437, width: 22, height: 22)
+        badge.contentTintColor = .mintInk
+        badge.imageScaling = .scaleProportionallyUpOrDown
+        search.frame = NSRect(x: 62, y: 433, width: 493, height: 30)
+        search.font = .systemFont(ofSize: 21)
+        search.isBordered = false
+        search.drawsBackground = false
+        search.focusRingType = .none
+        search.usesSingleLineMode = true
+        search.delegate = self
+        heading.frame = NSRect(x: 62, y: 446, width: 521, height: 22)
+        heading.font = .systemFont(ofSize: 17, weight: .semibold)
+        subtitle.frame = NSRect(x: 62, y: 427, width: 521, height: 17)
+        subtitle.lineBreakMode = .byTruncatingTail
+        subtitle.textColor = .secondaryLabelColor
+        hint.frame = NSRect(x: 20, y: 14, width: 165, height: 17)
+        hint.font = .systemFont(ofSize: 12, weight: .medium)
+        hint.textColor = .secondaryLabelColor
+        for button in [clear, back, primary, secondary] {
+            button.target = self
+            button.bezelStyle = .accessoryBarAction
+            button.isBordered = false
+            button.font = .systemFont(ofSize: 13, weight: .medium)
+            button.title = ""
+        }
+        clear.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Clear search")
+        clear.frame = NSRect(x: 557, y: 432, width: 32, height: 32)
+        clear.action = #selector(clearSearch)
+        back.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: "Back to results")
+        back.frame = NSRect(x: 19, y: 431, width: 34, height: 34)
+        back.action = #selector(goBack)
+        primary.frame = NSRect(x: 486, y: 7, width: 108, height: 32)
+        primary.contentTintColor = .mintInk
+        primary.action = #selector(confirm)
+        secondary.frame = NSRect(x: 366, y: 7, width: 120, height: 32)
+        secondary.action = #selector(more)
+        scroll.frame = NSRect(x: 9, y: 55, width: 590, height: 350)
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
+        scroll.automaticallyAdjustsContentInsets = false
+        table.headerView = nil
+        table.backgroundColor = .clear
+        table.style = .plain
+        table.intercellSpacing = .zero
+        table.selectionHighlightStyle = .none
+        table.focusRingType = .none
+        table.usesAutomaticRowHeights = false
+        let column = NSTableColumn(identifier: .init("results"))
+        column.width = 590
+        table.addTableColumn(column)
+        table.delegate = self
+        table.dataSource = self
+        table.target = self
+        table.action = #selector(clicked)
+        scroll.documentView = table
+        [search, badge, heading, subtitle, clear, back, hint, primary, secondary, scroll].forEach(addSubview)
+        model.onUpdate = { [weak self] change in
+            guard let self else { return }
+            switch change {
+            case .rows: self.reload()
+            case .selection: self.updateSelection()
+            case .icons: self.table.reloadData()
+            }
+        }
+        reload()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+        table.reloadData()
+    }
+
+    private func updateColors() {
+        layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.32).cgColor
+        layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.14).cgColor
+    }
+
+    func focusSearch() {
+        guard model.showsSearch, search.currentEditor() == nil else { return }
+        window?.makeFirstResponder(search)
+        search.currentEditor()?.selectedRange = NSRange(location: search.stringValue.utf16.count, length: 0)
+    }
+
+    func controlTextDidChange(_ notification: Notification) { model.setQuery(search.stringValue) }
+
+    @objc private func clearSearch() { model.setQuery(""); focusSearch() }
+    @objc private func goBack() {
+        if model.hotkeyCapture != nil { model.cancelHotkeyCapture() }
+        else { model.closeActionMenu() }
+    }
+    @objc private func more() {
+        if model.isActionMenuOpen { goBack() } else { model.toggleActionMenu() }
+    }
+    @objc private func confirm() {
+        if model.hotkeyCapture != nil { goBack() }
+        else if model.isActionMenuOpen { model.activateActionMenuSelection() }
+        else if model.selectedItem == nil { model.dismiss() }
+        else { model.activateSelected() }
+    }
+    @objc private func clicked() {
+        let index = table.clickedRow
+        guard rows.indices.contains(index) else { focusSearch(); return }
+        switch rows[index] {
+        case .result(let i, _): model.select(i); model.activateSelected()
+        case .action(let i, _):
+            model.moveActionSelection(by: i - model.actionMenuSelectedIndex)
+            model.activateActionMenuSelection()
+        default: focusSearch()
         }
     }
 
-    private var separator: some View {
-        Rectangle().fill(.primary.opacity(0.09)).frame(height: PaletteLayout.separatorHeight)
-            .accessibilityHidden(true)
-    }
-
-    private var isClipboard: Bool { viewModel.scopedSection == .clipboard }
-
-    @ViewBuilder
-    private var header: some View {
-        if let capture = viewModel.hotkeyCapture {
-            detailHeader(title: "Assign Hotkey", subtitle: capture.appName, goBack: viewModel.cancelHotkeyCapture)
-        } else if viewModel.isActionMenuOpen, let item = viewModel.selectedItem {
-            detailHeader(title: "Actions", subtitle: item.title, goBack: viewModel.closeActionMenu)
+    private func reload() {
+        let clipboard = model.scopedSection == .clipboard
+        let show = model.showsSearch
+        let returning = search.isHidden && show
+        search.isHidden = !show
+        badge.isHidden = !show
+        clear.isHidden = !show || model.query.isEmpty
+        back.isHidden = show
+        heading.isHidden = show
+        subtitle.isHidden = show
+        if search.stringValue != model.query { search.stringValue = model.query }
+        rows.removeAll(keepingCapacity: true)
+        resultRows.removeAll(keepingCapacity: true)
+        if let capture = model.hotkeyCapture {
+            heading.stringValue = "Assign Hotkey"
+            subtitle.stringValue = capture.appName
+            let current = capture.currentKey.map { "Current   " + HotkeySpec.display($0) } ?? "No hotkey assigned"
+            rows.append(.empty(capture.errorMessage ?? "Press a key combination", current))
+        } else if model.isActionMenuOpen, let item = model.selectedItem {
+            heading.stringValue = "Actions"
+            subtitle.stringValue = item.title
+            rows = item.actions.enumerated().map { .action($0.offset, $0.element) }
         } else {
-            HStack(spacing: 13) {
-                Image(systemName: isClipboard ? "clipboard" : "magnifyingglass")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(accent)
-                    .frame(width: 34, height: 34)
-                    .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityHidden(true)
-
-                let placeholder = isClipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…"
-                TextField(placeholder, text: $viewModel.query, prompt: Text(placeholder).foregroundColor(.primary.opacity(0.85)))
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 21, weight: .regular))
-                    .tint(accent)
-                    .focused($searchFieldIsFocused)
-                    .accessibilityLabel(isClipboard ? "Search clipboard history" : "Search Rayvy")
-                    .task(id: viewModel.focusToken) {
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        searchFieldIsFocused = true
-                    }
-
-                if !viewModel.query.isEmpty {
-                    Button {
-                        viewModel.query = ""
-                        searchFieldIsFocused = true
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 32, height: 32)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PaletteButtonStyle())
-                    .accessibilityLabel("Clear search")
+            let prompt = clipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…"
+            if search.placeholderString != prompt {
+                search.placeholderString = prompt
+                search.setAccessibilityLabel(clipboard ? "Search clipboard history" : "Search Rayvy")
+                badge.image = NSImage(systemSymbolName: clipboard ? "clipboard" : "magnifyingglass", accessibilityDescription: nil)
+            }
+            for (section, items) in model.sections {
+                if section != .alerts { rows.append(.heading(section.rawValue)) }
+                for item in items {
+                    rows.append(.result(resultRows.count, item))
+                    resultRows.append(rows.count - 1)
                 }
             }
-            .padding(.horizontal, 19)
+            if !model.hasResults {
+                let empty = clipboard ? "No clipboard history yet" : "No items available"
+                rows.append(.empty(model.query.isEmpty ? empty : "No results",
+                                   model.query.isEmpty ? (clipboard ? "Copied text will appear here." : "") : "Try a different search."))
+            }
         }
+        // Reusing the visible cells avoids full table reconstruction on every edit.
+        let oldHighlight = highlighted
+        highlighted = selectedRow
+        let layout = rows.map(\.identity)
+        if lastLayout != layout {
+            lastLayout = layout
+            table.reloadData()
+        } else if oldHighlight != highlighted {
+            refreshCell(oldHighlight)
+            refreshCell(highlighted)
+        }
+        updateSelection()
+        if returning { focusSearch() }
     }
 
-    private func detailHeader(title: String, subtitle: String, goBack: @escaping () -> Void) -> some View {
-        HStack(spacing: 13) {
-            Button(action: goBack) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .frame(width: 34, height: 34)
-                    .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(PaletteButtonStyle())
-            .accessibilityLabel("Back to results")
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 17, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 19)
+    private var selectedRow: Int? {
+        if model.isActionMenuOpen { return model.actionMenuSelectedIndex }
+        guard let index = model.selectedIndex, resultRows.indices.contains(index) else { return nil }
+        return resultRows[index]
     }
 
-    @ViewBuilder
-    private var panelBody: some View {
-        if let capture = viewModel.hotkeyCapture {
-            captureCard(capture)
-        } else if viewModel.isActionMenuOpen, let item = viewModel.selectedItem {
-            VStack(spacing: 0) {
-                ForEach(Array(item.actions.enumerated()), id: \.element.id) { index, action in
-                    Button {
-                        viewModel.moveActionSelection(by: index - viewModel.actionMenuSelectedIndex)
-                        viewModel.activateActionMenuSelection()
-                    } label: {
-                        ResultRow(title: action.title, symbol: action.symbol, isSelected: index == viewModel.actionMenuSelectedIndex, accent: accent)
-                    }
-                    .buttonStyle(PaletteButtonStyle())
-                    .accessibilityAddTraits(index == viewModel.actionMenuSelectedIndex ? .isSelected : [])
-                }
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, PaletteLayout.listVerticalPadding)
+    private func refreshCell(_ index: Int?) {
+        guard let index, rows.indices.contains(index),
+              let cell = table.view(atColumn: 0, row: index, makeIfNecessary: false) as? ResultCell else { return }
+        configure(cell, row: index)
+    }
+
+    private func updateSelection() {
+        let previous = highlighted
+        highlighted = selectedRow
+        if previous != highlighted {
+            refreshCell(previous)
+            refreshCell(highlighted)
+        }
+        if let index = highlighted {
+            table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+            table.scrollRowToVisible(model.showsSearch && model.selectedID == model.firstResultID ? 0 : index)
         } else {
-            results.id(viewModel.focusToken)
+            table.deselectAll(nil)
+            table.scrollRowToVisible(0)
         }
+        secondary.isHidden = true
+        hint.isHidden = highlighted == nil
+        if model.hotkeyCapture != nil { primary.title = "Cancel    esc" }
+        else if model.isActionMenuOpen {
+            primary.title = "Select    ↵"
+            secondary.title = "Back    esc"
+            secondary.isHidden = false
+        } else if let item = model.selectedItem {
+            secondary.title = "Actions    ⌘K"
+            secondary.isHidden = item.actions.isEmpty
+            switch item.section {
+            case .clipboard: primary.title = model.canPaste ? "Paste    ↵" : "Copy    ↵"
+            case .commands: primary.title = "Run    ↵"
+            default: primary.title = "Open    ↵"
+            }
+        } else { primary.title = "Close    esc" }
     }
 
-    private var results: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Color.clear.frame(height: 0).id(Self.resultsTop)
-                    ForEach(viewModel.sections, id: \.0) { section, items in
-                        let headingHeight = PaletteLayout.headingHeight(for: section)
-                        if headingHeight > 0 {
-                            Text(section.rawValue)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .frame(height: headingHeight)
-                                .padding(.horizontal, 12)
-                                .accessibilityAddTraits(.isHeader)
-                        }
-
-                        ForEach(items) { item in
-                            let isSelected = item.id == viewModel.selectedID
-                            Button {
-                                viewModel.selectedID = item.id
-                                viewModel.activateSelected()
-                            } label: {
-                                ResultRow(
-                                    title: item.displayTitle,
-                                    subtitle: item.subtitle,
-                                    icon: item.icon,
-                                    symbol: item.section.symbol,
-                                    isAppIcon: item.section == .applications,
-                                    multiline: item.section == .clipboard,
-                                    isNotice: item.section == .alerts,
-                                    isSelected: isSelected,
-                                    accent: item.section == .alerts ? noticeColor : accent
-                                )
-                            }
-                            .buttonStyle(PaletteButtonStyle())
-                            .accessibilityAddTraits(isSelected ? .isSelected : [])
-                            .id(item.id)
-                        }
-                    }
-                    if !viewModel.hasResults { emptyResults }
-                }
-                .padding(.horizontal, 9)
-            }
-            .scrollIndicators(.never)
-            .padding(.vertical, PaletteLayout.listVerticalPadding)
-            .onAppear {
-                // The first result is already visible at the top, together with any notice.
-                // Restore scroll only when returning to a different result from its actions.
-                if let id = viewModel.selectedID, id != viewModel.firstResultID, viewModel.hasResults {
-                    proxy.scrollTo(id, anchor: .center)
-                }
-            }
-            .onChange(of: viewModel.selectedID) { id in
-                if let id, id != viewModel.firstResultID {
-                    proxy.scrollTo(id)
-                } else {
-                    proxy.scrollTo(Self.resultsTop, anchor: .top)
-                }
-            }
-        }
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        if case .heading = rows[row] { return 28 }
+        return 46
     }
 
-    private var emptyResults: some View {
-        let hasQuery = !viewModel.query.isEmpty
-        return VStack(spacing: 6) {
-            Image(systemName: hasQuery ? "magnifyingglass" : (isClipboard ? "doc.on.clipboard" : "rectangle.stack"))
-                .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(accent)
-                .accessibilityHidden(true)
-            Text(hasQuery ? "No results" : (isClipboard ? "No clipboard history yet" : "No items available"))
-                .font(.system(size: 14, weight: .semibold))
-            if hasQuery || isClipboard {
-                Text(hasQuery ? "Try a different search." : "Copied text will appear here.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        if case .heading(let text) = rows[row] {
+            let label = NSTextField(labelWithString: "   " + text)
+            label.font = .systemFont(ofSize: 11, weight: .semibold)
+            label.textColor = .secondaryLabelColor
+            label.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
+            return label
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: PaletteLayout.emptyHeight)
+        let id = NSUserInterfaceItemIdentifier("cell")
+        let cell = table.makeView(withIdentifier: id, owner: self) as? ResultCell ?? ResultCell(frame: .zero)
+        cell.identifier = id
+        configure(cell, row: row)
+        return cell
     }
 
-    private func captureCard(_ capture: PaletteViewModel.HotkeyCaptureState) -> some View {
-        HStack(spacing: 15) {
-            Image(systemName: "keyboard")
-                .font(.system(size: 21, weight: .medium))
-                .foregroundStyle(accent)
-                .frame(width: 44, height: 44)
-                .background(accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 7) {
-                Text(capture.errorMessage ?? "Press a key combination")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(capture.errorMessage == nil ? Color.primary : Color.red)
-                HStack(spacing: 6) {
-                    if let currentKey = capture.currentKey {
-                        Text("Current")
-                        Keycap(label: HotkeySpec.display(currentKey))
-                    } else {
-                        Text("No hotkey assigned")
-                    }
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
+    private func configure(_ cell: ResultCell, row: Int) {
+        let selected = row == highlighted
+        switch rows[row] {
+        case .result(_, let item):
+            cell.configure(item.displayTitle, subtitle: item.subtitle, image: item.loadIcon?() ?? item.icon,
+                           selected: selected, app: item.section == .applications,
+                           notice: item.section == .alerts, multiline: item.section == .clipboard)
+        case .action(_, let action):
+            cell.configure(action.title, subtitle: nil, image: NSImage(systemSymbolName: action.symbol, accessibilityDescription: nil), selected: selected)
+        case .empty(let title, let detail):
+            cell.configure(title, subtitle: detail, image: NSImage(systemSymbolName: model.hotkeyCapture == nil ? "magnifyingglass" : "keyboard", accessibilityDescription: nil), selected: false)
+        case .heading: break
         }
-        .padding(16)
-        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
-        .padding(.horizontal, 19)
-        .frame(maxHeight: .infinity)
-    }
-
-    private var footer: some View {
-        HStack(spacing: 11) {
-            if viewModel.hotkeyCapture != nil {
-                Spacer()
-                ShortcutButton(title: "Cancel", key: "esc", action: viewModel.cancelHotkeyCapture)
-            } else if viewModel.isActionMenuOpen {
-                navigationHint
-                Spacer()
-                ShortcutButton(title: "Back", key: "esc", action: viewModel.closeActionMenu)
-                ShortcutButton(title: "Select", key: "↵", accent: accent, action: viewModel.activateActionMenuSelection)
-            } else if let item = viewModel.selectedItem {
-                navigationHint
-                Spacer()
-                if !item.actions.isEmpty {
-                    ShortcutButton(title: "Actions", key: "⌘K", action: viewModel.toggleActionMenu)
-                }
-                ShortcutButton(title: item.primaryActionTitle, key: "↵", accent: accent, action: viewModel.activateSelected)
-            } else {
-                Spacer()
-                ShortcutButton(title: "Close", key: "esc", action: viewModel.dismiss)
-            }
-        }
-        .padding(.horizontal, 16)
-    }
-
-    private var navigationHint: some View {
-        HStack(spacing: 4) {
-            Keycap(label: "↑")
-            Keycap(label: "↓")
-            Text("Navigate")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 3)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct ResultRow: View {
-    let title: String
-    var subtitle: String?
-    var icon: NSImage?
-    let symbol: String
-    var isAppIcon = false
-    var multiline = false
-    var isNotice = false
-    let isSelected: Bool
-    let accent: Color
-
-    var body: some View {
-        HStack(spacing: 11) {
-            rowIcon.accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
-                    .lineLimit(multiline ? 2 : 1)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if isNotice {
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .accessibilityHidden(true)
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: PaletteLayout.rowHeight)
-        .background {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(accent.opacity(isSelected ? 0.15 : (isNotice ? 0.08 : 0)))
-        }
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 10).strokeBorder(accent.opacity(0.32), lineWidth: 1)
-            }
-        }
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var rowIcon: some View {
-        if isAppIcon, let icon {
-            Image(nsImage: icon).resizable().interpolation(.high).scaledToFit().frame(width: 28, height: 28)
-        } else {
-            Group {
-                if let icon {
-                    Image(nsImage: icon).renderingMode(.template).resizable().scaledToFit().frame(width: 14, height: 14)
-                } else {
-                    Image(systemName: symbol).font(.system(size: 13, weight: .medium))
-                }
-            }
-            .foregroundStyle(isSelected || isNotice ? accent : .secondary)
-            .frame(width: 28, height: 28)
-            .background(.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
-        }
-    }
-}
-
-private struct Keycap: View {
-    let label: String
-
-    var body: some View {
-        Text(label)
-            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-            .padding(.horizontal, 4)
-            .frame(minWidth: 18, minHeight: 18)
-            .background(.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 5))
-            .fixedSize()
-    }
-}
-
-private struct ShortcutButton: View {
-    let title: String
-    let key: String
-    var accent: Color?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title).font(.system(size: 11, weight: .semibold))
-                Keycap(label: key).accessibilityHidden(true)
-            }
-            .foregroundStyle(accent ?? .primary)
-            .padding(.horizontal, 7)
-            .frame(height: 27)
-            .background(accent?.opacity(0.10) ?? .clear, in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PaletteButtonStyle())
-    }
-}
-
-private struct PaletteButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.72 : 1)
     }
 }
 
@@ -442,25 +360,6 @@ private extension PaletteItem {
         guard section == .clipboard else { return title }
         let preview = title.drop(while: \.isWhitespace).prefix(280).trimmingCharacters(in: .whitespacesAndNewlines)
         return preview.isEmpty ? "Whitespace" : preview
-    }
-
-    var primaryActionTitle: String {
-        switch section {
-        case .clipboard: AccessibilityPermission.isTrusted ? "Paste" : "Copy"
-        case .applications, .alerts: "Open"
-        case .commands: "Run"
-        }
-    }
-}
-
-private extension PaletteSection {
-    var symbol: String {
-        switch self {
-        case .alerts: "exclamationmark.triangle"
-        case .applications: "app"
-        case .clipboard: "doc.on.clipboard"
-        case .commands: "command"
-        }
     }
 }
 
