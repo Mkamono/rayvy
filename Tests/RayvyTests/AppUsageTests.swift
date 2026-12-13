@@ -1,0 +1,43 @@
+import XCTest
+@testable import Rayvy
+
+final class AppUsageTests: XCTestCase {
+    private let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private let now = Date(timeIntervalSince1970: 1700000000)
+
+    private func app(_ name: String) -> PaletteItem {
+        PaletteItem(id: "app." + name, section: .applications, title: name, subtitle: nil, action: {})
+    }
+
+    @MainActor
+    func testRankingAndPersistence() {
+        defer { try? FileManager.default.removeItem(at: url) }
+        let usage = AppUsage(url: url)
+        let apps = ["Slack", "Slack Helper", "Studio"].map(app)
+        XCTAssertEqual(usage.results(apps, query: "s").map(\.title), apps.map(\.title))
+        usage.record(bundleID: "Studio", query: "s", now: now)
+        usage.record(bundleID: "Slack Helper", query: "slack", now: now)
+        for _ in 0..<3 { usage.record(bundleID: "Slack Helper", now: now) }
+        usage.flush()
+        let saved = AppUsage(url: url)
+        XCTAssertEqual(saved.results(apps, query: "S", now: now).first?.title, "Studio")
+        XCTAssertEqual(saved.results(apps, query: "SLACK", now: now).first?.title, "Slack")
+        XCTAssertEqual(saved.results(apps, query: "sl", now: now).first?.title, "Slack Helper")
+        XCTAssertEqual(saved.results(apps, query: "", now: now).first?.title, "Slack Helper")
+        XCTAssertTrue(saved.results(apps, query: "xyz").isEmpty)
+    }
+
+    @MainActor
+    func testRanksBeforeLimitingAndDecays() {
+        let usage = AppUsage(url: url)
+        defer { usage.flush(); try? FileManager.default.removeItem(at: url) }
+        let apps = (0...11).map { app("Item \($0)") }
+        for _ in 0..<3 { usage.record(bundleID: "Item 11", now: now) }
+        let later = now.addingTimeInterval(60 * 86400)
+        let first = usage.results(apps, query: "", now: now)
+        XCTAssertEqual(first.count, 10)
+        XCTAssertEqual(first.first?.title, "Item 11")
+        usage.record(bundleID: "Item 3", now: later)
+        XCTAssertEqual(usage.results(apps, query: "", now: later).first?.title, "Item 3")
+    }
+}

@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         clipboardMonitor.stop()
         clipboardHistory.flush()
+        AppUsage.shared.flush()
         hotkeyManager.unregisterAll()
         configWatcher?.stop()
     }

@@ -179,7 +179,8 @@ final class PaletteViewModel {
         } else if let request = brightnessRequest {
             sections.append((.commands, [brightnessItem(request)]))
         } else {
-            append(.applications, appItems, limit: 10)
+            let apps = AppUsage.shared.results(appItems, query: query)
+            if !apps.isEmpty { sections.append((.applications, apps)) }
             append(.commands, commandItems, limit: 5)
             if !query.isEmpty {
                 if ["settings", "system settings"].contains(query.lowercased()) {
@@ -226,7 +227,7 @@ final class PaletteViewModel {
                 shortcut: directHotkeys[app.id].flatMap(HotkeySpec.parse)?.description,
                 loadIcon: { app.icon },
                 actions: actions,
-                action: { AppLauncher.launch(app) }
+                action: { [weak self] in AppLauncher.launch(app, query: self?.query ?? "") }
             )
         }
     }
