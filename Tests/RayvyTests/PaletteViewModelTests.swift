@@ -4,6 +4,22 @@ import XCTest
 
 final class PaletteViewModelTests: XCTestCase {
     @MainActor
+    func testFinderSearchWithoutOtherCoreServicesApps() {
+        let index = AppIndex()
+        let coreApps = index.apps.filter { $0.url.deletingLastPathComponent().path == "/System/Library/CoreServices" }
+        XCTAssertEqual(coreApps.map(\.id), ["com.apple.finder"])
+
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let history = ClipboardHistory(storageURL: url)
+        defer { history.flush(); try? FileManager.default.removeItem(at: url) }
+        let model = PaletteViewModel(appIndex: index, clipboardHistory: history, onQuitRayvy: {})
+        model.reset()
+        model.setQuery("finder")
+        let apps = model.sections.first { $0.0 == .applications }?.1 ?? []
+        XCTAssertEqual(apps.filter { $0.id == "app.com.apple.finder" }.count, 1)
+    }
+
+    @MainActor
     func testClipboardRefreshAndSelection() {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let history = ClipboardHistory(storageURL: url)

@@ -62,6 +62,13 @@ final class AppIndex {
         var seen = Set<String>()
         var results: [InstalledApp] = []
 
+        // Include Finder without indexing the other CoreServices helpers.
+        let finderURL = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
+        if let finder = Self.makeInstalledApp(at: finderURL) {
+            seen.insert(finder.id)
+            results.append(finder)
+        }
+
         for directory in Self.searchDirectories {
             // The URL-based `contentsOfDirectory(at:includingPropertiesForKeys:options:)` silently
             // omits `/Applications/Safari.app` (a symlink into a cryptex-mounted system volume) on
