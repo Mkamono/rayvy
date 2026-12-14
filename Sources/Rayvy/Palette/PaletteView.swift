@@ -239,6 +239,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
     }
 
     private func reload() {
+        let hotkeys = model.scopedSection == .hotkeys
         let clipboard = model.scopedSection == .clipboard
         let show = model.showsSearch
         let returning = search.isHidden && show
@@ -261,11 +262,11 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             subtitle.stringValue = item.title
             rows = item.actions.enumerated().map { .action($0.offset, $0.element) }
         } else {
-            let prompt = clipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…"
+            let prompt = hotkeys ? "Search direct hotkeys…" : clipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…"
             if search.placeholderString != prompt {
                 search.placeholderString = prompt
-                search.setAccessibilityLabel(clipboard ? "Search clipboard history" : "Search Rayvy")
-                badge.image = NSImage(systemSymbolName: clipboard ? "clipboard" : "magnifyingglass", accessibilityDescription: nil)
+                search.setAccessibilityLabel(hotkeys ? "Search direct hotkeys" : clipboard ? "Search clipboard history" : "Search Rayvy")
+                badge.image = NSImage(systemSymbolName: hotkeys ? "keyboard" : clipboard ? "clipboard" : "magnifyingglass", accessibilityDescription: nil)
             }
             for (section, items) in model.sections {
                 if section != .alerts {
@@ -278,9 +279,9 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
                 }
             }
             if !model.hasResults {
-                let empty = clipboard ? "No clipboard history yet" : "No items available"
+                let empty = hotkeys ? "No direct hotkeys assigned" : clipboard ? "No clipboard history yet" : "No items available"
                 rows.append(.empty(model.query.isEmpty ? empty : "No results",
-                                   model.query.isEmpty ? (clipboard ? "Copied text will appear here." : "") : "Try a different search."))
+                                   model.query.isEmpty ? (hotkeys ? "Select an app and press ⌘K to assign a hotkey." : clipboard ? "Copied text will appear here." : "") : "Try a different search."))
             }
         }
         // Reusing the visible cells avoids full table reconstruction on every edit.
@@ -339,6 +340,9 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             secondary.isHidden = item.actions.isEmpty
             switch item.section {
             case .clipboard: primary.title = model.canPaste ? "Paste    ↵" : "Copy    ↵"
+            case .hotkeys:
+                primary.title = "Actions    ↵"
+                secondary.isHidden = true
             case .commands: primary.title = "Run    ↵"
             default: primary.title = "Open    ↵"
             }

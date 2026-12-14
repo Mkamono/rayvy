@@ -7,6 +7,7 @@ enum SystemCommand {
     static func makeItems(
         runningApps: [NSRunningApplication],
         onQuitRayvy: @escaping () -> Void,
+        onManageHotkeys: @escaping () -> Void,
         onArrangeWindow: @escaping (WindowLayout) -> Void
     ) -> [PaletteItem] {
         var items: [PaletteItem] = [
@@ -19,6 +20,17 @@ enum SystemCommand {
                 action: SystemActions.sleep
             ),
             KeepAwake.shared.item(),
+            PaletteItem(
+                id: "system.lockScreen", section: .commands, title: "Lock Screen", subtitle: nil,
+                icon: NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil),
+                searchTerms: "画面ロック ロック画面", dismissesToPreviousApp: false,
+                action: SystemActions.lockScreen
+            ),
+            PaletteItem(
+                id: "system.manageHotkeys", section: .commands, title: "Manage Hotkeys", subtitle: nil,
+                icon: NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil),
+                searchTerms: "manage hot keys ホットキー ショートカット", action: onManageHotkeys
+            ),
             PaletteItem(
                 id: "system.restart",
                 section: .commands,

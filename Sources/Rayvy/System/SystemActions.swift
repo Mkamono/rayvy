@@ -2,6 +2,21 @@ import AppKit
 import Foundation
 
 enum SystemActions {
+    static func lockScreen() {
+        // Resolve at runtime so an unavailable private API cannot prevent Rayvy from starting.
+        if let login = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY) {
+            defer { dlclose(login) }
+            if let symbol = dlsym(login, "SACLockScreenImmediate") {
+                let lock = unsafeBitCast(symbol, to: (@convention(c) () -> Int32).self)
+                if lock() == 0 { return }
+            }
+        }
+        let alert = NSAlert()
+        alert.messageText = "Could not lock the screen"
+        alert.informativeText = "Press Control–Command–Q to lock your Mac."
+        alert.runModal()
+    }
+
     static func sleep() {
         runSystemEvents(command: "sleep")
     }

@@ -69,6 +69,8 @@ Rayvy自身や必要なシステムプロセスは対象外とする。
 
 以下をCommand Paletteから実行可能にする。
 
+* Lock Screen（画面ロック）
+* Manage Hotkeys（アプリの割り当てを検索・変更・解除）
 * Sleep
 * Restart
 * Shutdown
@@ -79,6 +81,7 @@ Rayvy自身や必要なシステムプロセスは対象外とする。
 
 機能:
 
+* HTTP/HTTPS URL単体の履歴を⌘K → Open URLで開く
 * Clipboard変更監視
 * 履歴保存
 * 履歴検索

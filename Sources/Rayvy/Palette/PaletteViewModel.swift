@@ -19,8 +19,7 @@ final class PaletteViewModel {
     var selectedID: String? { selectedItem?.id }
     enum Update { case rows, selection, icons }
     var onUpdate: ((Update) -> Void)?
-    /// Non-nil when the palette was opened scoped to a single section (currently: the Clipboard
-    /// History hotkey), which limits `recomputeItems()` to that section only.
+    private var previousQuery = ""
     private(set) var scopedSection: PaletteSection?
     private(set) var isActionMenuOpen = false
     private(set) var actionMenuSelectedIndex = 0
@@ -120,7 +119,13 @@ final class PaletteViewModel {
     func refreshApplications() {
         let running = SystemActions.runningApplications()
         appItems = makeAppItems(runningBundleIDs: Set(running.compactMap(\.bundleIdentifier)))
-        commandItems = SystemCommand.makeItems(runningApps: running, onQuitRayvy: onQuitRayvy) { [weak self] layout in
+        commandItems = SystemCommand.makeItems(runningApps: running, onQuitRayvy: onQuitRayvy, onManageHotkeys: { [weak self] in
+            guard let self else { return }
+            self.previousQuery = self.query
+            self.query = ""
+            self.scopedSection = .hotkeys
+            self.recomputeItems()
+        }) { [weak self] layout in
             self?.onArrangeWindow?(layout)
         }
         for index in commandItems.indices {
@@ -180,6 +185,8 @@ final class PaletteViewModel {
         }
         if scopedSection == .clipboard {
             append(.clipboard, clipboardItems, limit: clipboardItems.count)
+        } else if scopedSection == .hotkeys {
+            append(.hotkeys, makeHotkeyItems(), limit: directHotkeys.count)
         } else if let request = brightnessRequest {
             sections.append((.commands, [brightnessItem(request)]))
         } else {
@@ -218,23 +225,7 @@ final class PaletteViewModel {
                 pasteboard.clearContents()
                 pasteboard.setString(app.id, forType: .string)
             })
-            let hotkeyActionTitle = directHotkeys[app.id].map { "Change Hotkey (\(HotkeySpec.display($0)))…" } ?? "Assign Hotkey…"
-            actions.append(PaletteAction(id: "assignHotkey", title: hotkeyActionTitle) { [weak self] in
-                self?.beginHotkeyCapture(bundleID: app.id, appName: app.name)
-            })
-
-            if directHotkeys[app.id] != nil {
-                actions.append(PaletteAction(id: "removeHotkey", title: "Remove Hotkey") { [weak self] in
-                    do {
-                        try self?.saveDirectHotkey(nil, bundleID: app.id)
-                    } catch {
-                        let alert = NSAlert()
-                        alert.messageText = "Could not remove hotkey"
-                        alert.informativeText = "Failed to save config.toml"
-                        alert.runModal()
-                    }
-                })
-            }
+            actions += hotkeyActions(bundleID: app.id, name: app.name)
 
             return PaletteItem(
                 id: "app.\(app.id)",
@@ -249,21 +240,74 @@ final class PaletteViewModel {
         }
     }
 
+    func leaveHotkeys() {
+        scopedSection = nil
+        query = previousQuery
+        recomputeItems(keeping: "system.manageHotkeys")
+    }
+
+    private func makeHotkeyItems() -> [PaletteItem] {
+        let apps = Dictionary(appIndex.apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return directHotkeys.map { bundleID, key in
+            let app = apps[bundleID]
+            let name = app?.name ?? bundleID
+            let label = HotkeySpec.display(key)
+            return PaletteItem(
+                id: "hotkey.\(bundleID)", section: .hotkeys, title: name,
+                subtitle: app == nil ? nil : bundleID, searchTerms: "\(key) \(label)", shortcut: label,
+                loadIcon: { app?.icon }, actions: hotkeyActions(bundleID: bundleID, name: name),
+                action: { [weak self] in self?.toggleActionMenu() }
+            )
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    private func hotkeyActions(bundleID: String, name: String) -> [PaletteAction] {
+        var actions: [PaletteAction] = []
+        let hotkeyActionTitle = directHotkeys[bundleID].map { "Change Hotkey (\(HotkeySpec.display($0)))…" } ?? "Assign Hotkey…"
+        actions.append(PaletteAction(id: "assignHotkey", title: hotkeyActionTitle) { [weak self] in
+            self?.beginHotkeyCapture(bundleID: bundleID, appName: name)
+        })
+
+        if directHotkeys[bundleID] != nil {
+            actions.append(PaletteAction(id: "removeHotkey", title: "Remove Hotkey") { [weak self] in
+                do {
+                    try self?.saveDirectHotkey(nil, bundleID: bundleID)
+                } catch {
+                    let alert = NSAlert()
+                    alert.messageText = "Could not remove hotkey"
+                    alert.informativeText = "Failed to save config.toml"
+                    alert.runModal()
+                }
+            })
+        }
+        return actions
+    }
+
+    static func webURL(_ text: String) -> URL? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefix = value.prefix(8).lowercased()
+        guard prefix == "https://" || prefix.hasPrefix("http://"),
+              value.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              let url = URL(string: value), url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     private func makeClipboardItems() -> [PaletteItem] {
         let icon = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
         return clipboardHistory.items.map { item -> PaletteItem in
-            PaletteItem(
-                id: "clipboard.\(item.id)",
-                section: .clipboard,
-                title: item.text,
-                subtitle: nil,
-                icon: icon,
-                actions: [
-                    PaletteAction(id: "remove", title: "Remove from History") { [weak self] in
-                        self?.clipboardHistory.remove(item)
-                        self?.recomputeItems()
-                    }
-                ],
+            var actions: [PaletteAction] = []
+            if let url = Self.webURL(item.text) {
+                actions.append(PaletteAction(id: "openURL", title: "Open URL", dismissesToPreviousApp: false) {
+                    NSWorkspace.shared.open(url)
+                })
+            }
+            actions.append(PaletteAction(id: "remove", title: "Remove from History") { [weak self] in
+                self?.clipboardHistory.remove(item)
+                self?.recomputeItems()
+            })
+            return PaletteItem(
+                id: "clipboard.\(item.id)", section: .clipboard, title: item.text, subtitle: nil,
+                icon: icon, actions: actions,
                 action: { [weak self] in
                     self?.clipboardHistory.recopy(item)
                     PasteSimulator.pasteIntoFrontmostApp()
@@ -297,7 +341,9 @@ final class PaletteViewModel {
             item.action()
             return
         }
+        let scope = scopedSection
         item.action()
+        guard scopedSection == scope, !isActionMenuOpen else { return }
         onActivate?(item.dismissesToPreviousApp)
     }
 
@@ -333,7 +379,7 @@ final class PaletteViewModel {
         action.perform()
         // "Assign Hotkey…" leaves the palette open in capture mode instead of dismissing it, so
         // skip the usual close-on-action behavior when it just opened the capture screen.
-        if hotkeyCapture == nil {
+        if hotkeyCapture == nil && item.section != .hotkeys {
             onActivate?(action.dismissesToPreviousApp)
         }
     }

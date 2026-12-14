@@ -187,6 +187,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             case 53: // Escape
                 if self.viewModel.isActionMenuOpen {
                     self.viewModel.closeActionMenu()
+                } else if self.viewModel.scopedSection == .hotkeys {
+                    self.viewModel.leaveHotkeys()
                 } else {
                     self.hide()
                 }

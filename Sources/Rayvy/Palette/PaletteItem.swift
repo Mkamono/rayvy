@@ -6,6 +6,7 @@ enum PaletteSection: String, CaseIterable {
     case applications = "Applications"
     case commands = "Commands"
     case settings = "System Settings"
+    case hotkeys = "Direct Hotkeys"
     case clipboard = "Clipboard History"
 }
 

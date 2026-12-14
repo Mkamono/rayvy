@@ -139,6 +139,8 @@ macOSの非公開IOKit APIを利用するため、OSの変更により動作し�
 - **手動で**: `config.toml` に `[[hotkeys]]` エントリを自分で追加する。bundle IDはアプリの `⌘K` →
   「Copy Bundle ID」で取得できる。
 
+**Manage Hotkeys** でアプリに割り当てたキーを一覧表示。アプリ名、bundle ID、キーで検索し、Return または ⌘K で変更・解除できます。Esc で元の検索に戻ります。
+
 ## Clipboard History
 
 Rayvyはシステムのペーストボードを監視し、重複排除済みの履歴をメモリ上に保持する(テキストのみ、
@@ -152,9 +154,11 @@ Rayvyはシステムのペーストボードを監視し、重複排除済みの
 ペーストにはAccessibility権限が必要([トラブルシューティング](#トラブルシューティング)参照)。権限が無く
 ても項目自体はペーストボードに残るので、手動での `⌘V` は可能。
 
+HTTP/HTTPS の URL だけを含む履歴は ⌘K → **Open URL** で既定のブラウザに開けます。Return は通常どおりペーストします。
+
 ## System Commands
 
-パレットの「Commands」セクションから: Sleep、Restart、Shut Down、Quit All Applications、
+パレットの「Commands」セクションから: Lock Screen（画面ロック）、Manage Hotkeys、Sleep、Restart、Shut Down、Quit All Applications、
 Quit `<起動中のアプリ>`(起動中アプリごと)、Open Rayvy Settings(`config.toml`を開く)、
 Rayvy Docs(このREADMEをGitHubで開く)、Quit Rayvy。
 

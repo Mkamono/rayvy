@@ -4,6 +4,54 @@ import XCTest
 
 final class PaletteViewModelTests: XCTestCase {
     @MainActor
+    func testWebURLAction() {
+        for text in ["javascript:alert(1)", "file:///tmp/test", "https://", "see https://example.org", "http://a\nhttps://b"] {
+            XCTAssertNil(PaletteViewModel.webURL(text))
+        }
+        XCTAssertEqual(PaletteViewModel.webURL(" https://example.org/foo?q=1\n")?.host, "example.org")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let history = ClipboardHistory(storageURL: url)
+        defer { history.flush(); try? FileManager.default.removeItem(at: url) }
+        let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
+        history.add(text: "plain")
+        history.add(text: "http://example.org")
+        model.reset(scopedToClipboard: true)
+        XCTAssertEqual(model.selectedItem?.actions.map(\.id), ["openURL", "remove"])
+        XCTAssertEqual(model.selectedItem?.actions.first?.dismissesToPreviousApp, false)
+        model.moveSelection(by: 1)
+        XCTAssertEqual(model.selectedItem?.actions.map(\.id), ["remove"])
+    }
+
+    @MainActor
+    func testManageHotkeysNavigationAndLockSearch() {
+        let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
+        model.onActivate = { _ in XCTFail("Unexpected dismissal") }
+        model.reset()
+        model.setQuery("Lock Screen")
+        XCTAssertEqual(model.firstResultID, "system.lockScreen")
+        model.setQuery("manage hot keys")
+        XCTAssertEqual(model.selectedID, "system.manageHotkeys")
+        model.activateSelected()
+        XCTAssertEqual(model.scopedSection, .hotkeys)
+        XCTAssertFalse(model.hasResults)
+        model.updateDirectHotkeys([HotkeyEntry(key: "option+t", bundleID: "missing.app"),
+                                   HotkeyEntry(key: "cmd+b", bundleID: "com.apple.finder")])
+        XCTAssertEqual(model.sections.last?.1.count, 2)
+        model.setQuery("option+t")
+        XCTAssertEqual(model.selectedItem?.title, "missing.app")
+        XCTAssertEqual(model.selectedItem?.actions.map(\.id), ["assignHotkey", "removeHotkey"])
+        model.activateSelected()
+        XCTAssertTrue(model.isActionMenuOpen)
+        model.activateActionMenuSelection()
+        XCTAssertEqual(model.hotkeyCapture?.bundleID, "missing.app")
+        model.cancelHotkeyCapture()
+        model.leaveHotkeys()
+        XCTAssertEqual(model.query, "manage hot keys")
+        XCTAssertEqual(model.selectedID, "system.manageHotkeys")
+    }
+
+    @MainActor
     func testFinderSearchWithoutOtherCoreServicesApps() {
         let index = AppIndex()
         let coreApps = index.apps.filter { $0.url.deletingLastPathComponent().path == "/System/Library/CoreServices" }
