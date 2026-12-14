@@ -157,6 +157,10 @@ Rayvyはシステムのペーストボードを監視し、重複排除済みの
 Quit `<起動中のアプリ>`(起動中アプリごと)、Open Rayvy Settings(`config.toml`を開く)、
 Rayvy Docs(このREADMEをGitHubで開く)、Quit Rayvy。
 
+**Keep Awake**（`caffeinate`、`スリープ防止` でも検索可）で、Macと画面の自動スリープを防止します。
+同じ検索で **Stop Keeping Awake** を選ぶか、Rayvyを終了すると解除されます。
+内部では `caffeinate -dims` を使います（`-s` はAC電源接続時のみ有効）。
+
 ## トラブルシューティング
 
 **初回起動時にGatekeeperにブロックされる**(「"Rayvy.app"は壊れているため開けません」など) —

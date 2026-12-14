@@ -18,6 +18,7 @@ enum SystemCommand {
                 icon: NSImage(systemSymbolName: "moon.fill", accessibilityDescription: nil),
                 action: SystemActions.sleep
             ),
+            KeepAwake.shared.item(),
             PaletteItem(
                 id: "system.restart",
                 section: .commands,

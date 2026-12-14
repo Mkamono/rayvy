@@ -82,6 +82,10 @@ final class PaletteViewModel {
         applyingBrightness = false
         query = ""
         alerts = PermissionAlert.makeItems()
+        if let index = commandItems.firstIndex(where: { $0.id == KeepAwake.commandID }) {
+            commandItems[index] = KeepAwake.shared.item()
+            commandItems[index].shortcut = shortcutLabels[KeepAwake.commandID]
+        }
         isActionMenuOpen = false
         hotkeyCapture = nil
         scopedSection = scopedToClipboard ? .clipboard : nil
