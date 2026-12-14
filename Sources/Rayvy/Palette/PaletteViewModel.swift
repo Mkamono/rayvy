@@ -223,6 +223,19 @@ final class PaletteViewModel {
                 self?.beginHotkeyCapture(bundleID: app.id, appName: app.name)
             })
 
+            if directHotkeys[app.id] != nil {
+                actions.append(PaletteAction(id: "removeHotkey", title: "Remove Hotkey") { [weak self] in
+                    do {
+                        try self?.saveDirectHotkey(nil, bundleID: app.id)
+                    } catch {
+                        let alert = NSAlert()
+                        alert.messageText = "Could not remove hotkey"
+                        alert.informativeText = "Failed to save config.toml"
+                        alert.runModal()
+                    }
+                })
+            }
+
             return PaletteItem(
                 id: "app.\(app.id)",
                 section: .applications,
@@ -362,11 +375,7 @@ final class PaletteViewModel {
         }
 
         do {
-            try ConfigWriter.setDirectHotkey(key: spec, bundleID: capture.bundleID)
-            directHotkeys[capture.bundleID] = spec
-            refreshApplications()
-            hotkeyCapture = nil
-            recomputeItems(keeping: selectedID)
+            try saveDirectHotkey(spec, bundleID: capture.bundleID)
         } catch {
             capture.errorMessage = "Failed to save config.toml"
             hotkeyCapture = capture
@@ -374,4 +383,11 @@ final class PaletteViewModel {
         }
     }
 
+    private func saveDirectHotkey(_ key: String?, bundleID: String) throws {
+        try ConfigWriter.setDirectHotkey(key: key, bundleID: bundleID)
+        directHotkeys[bundleID] = key
+        refreshApplications()
+        hotkeyCapture = nil
+        recomputeItems(keeping: selectedID)
+    }
 }

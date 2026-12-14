@@ -134,7 +134,8 @@ macOSの非公開IOKit APIを利用するため、OSの変更により動作し�
 設定方法は2通り:
 
 - **アプリ内から**: Command Paletteでアプリを選択し `⌘K` → 「Assign Hotkey…」(既に設定済みなら
-  「Change Hotkey…」)を選び、割り当てたいキーを押す。これはRayvyが`config.toml`に書き込む唯一の設定項目。
+  「Change Hotkey…」)を選び、割り当てたいキーを押す。
+  割り当てを解除するには、対象アプリを選択し `⌘K` → 「Remove Hotkey」を実行します。
 - **手動で**: `config.toml` に `[[hotkeys]]` エントリを自分で追加する。bundle IDはアプリの `⌘K` →
   「Copy Bundle ID」で取得できる。
 

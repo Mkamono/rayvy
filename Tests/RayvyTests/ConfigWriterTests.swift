@@ -88,4 +88,41 @@ final class ConfigWriterTests: XCTestCase {
         XCTAssertEqual(config.launcher.hotkey, "option+space")
         XCTAssertEqual(config.hotkeys, [HotkeyEntry(key: "option+t", bundleID: "com.mitchellh.ghostty")])
     }
+
+    func testRemoveDirectHotkeyPreservesOtherAppsAndSettings() throws {
+        let original = """
+        [clipboard]
+        max_items = 77
+
+        [[hotkeys]]
+        bundle_id = "one"
+        key = "option+a"
+
+        [[hotkeys]]
+        bundle_id = "two"
+        key = "option+b"
+
+        [[hotkeys]]
+        bundle_id = "one"
+        key = "option+c"
+        """
+        try original.write(to: tempFileURL, atomically: true, encoding: .utf8)
+        try ConfigWriter.setDirectHotkey(key: nil, bundleID: "one", fileURL: tempFileURL)
+        let config = try TOMLDecoder().decode(Config.self, from: String(contentsOf: tempFileURL, encoding: .utf8))
+        XCTAssertEqual(config.hotkeys, [HotkeyEntry(key: "option+b", bundleID: "two")])
+        XCTAssertEqual(config.clipboard.maxItems, 77)
+
+        try ConfigWriter.setDirectHotkey(key: nil, bundleID: "two", fileURL: tempFileURL)
+        let cleared = try TOMLDecoder().decode(Config.self, from: String(contentsOf: tempFileURL, encoding: .utf8))
+        XCTAssertTrue(cleared.hotkeys.isEmpty)
+    }
+
+    func testRemoveDoesNotCreateOrOverwriteMissingOrInvalidConfig() throws {
+        try ConfigWriter.setDirectHotkey(key: nil, bundleID: "one", fileURL: tempFileURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempFileURL.path))
+        let invalid = "[bad"
+        try invalid.write(to: tempFileURL, atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try ConfigWriter.setDirectHotkey(key: nil, bundleID: "one", fileURL: tempFileURL))
+        XCTAssertEqual(try String(contentsOf: tempFileURL, encoding: .utf8), invalid)
+    }
 }

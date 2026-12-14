@@ -58,10 +58,15 @@ final class PaletteViewModelTests: XCTestCase {
         model.reset()
         let icon = model.selectedItem?.loadIcon?()
         XCTAssertNotNil(icon)
+        XCTAssertFalse(model.selectedItem?.actions.contains { $0.id == "removeHotkey" } == true)
         model.updateDirectHotkeys([HotkeyEntry(key: "option+t", bundleID: app.id)])
         model.reset()
         XCTAssertTrue(model.selectedItem?.loadIcon?() === icon)
-        XCTAssertTrue(model.selectedItem?.actions.last?.title.hasPrefix("Change Hotkey") == true)
+        XCTAssertTrue(model.selectedItem?.actions.contains { $0.title.hasPrefix("Change Hotkey") } == true)
+        XCTAssertEqual(model.selectedItem?.actions.last?.title, "Remove Hotkey")
+        model.updateDirectHotkeys([])
+        model.reset()
+        XCTAssertEqual(model.selectedItem?.actions.last?.title, "Assign Hotkey…")
     }
 
     @MainActor
