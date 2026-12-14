@@ -10,6 +10,13 @@ import KeyboardShortcuts
 /// bundle ID removed from the config gets its shortcut cleared so it stops responding.
 @MainActor
 final class HotkeyManager {
+    typealias Setter = (KeyboardShortcuts.Shortcut?, KeyboardShortcuts.Name) -> Void
+    private let setShortcut: Setter
+
+    init(setShortcut: @escaping Setter = KeyboardShortcuts.setShortcut) {
+        self.setShortcut = setShortcut
+    }
+
     private(set) var shortcutLabels: [String: String] = [:]
     private var paletteName: KeyboardShortcuts.Name?
     private var clipboardHistoryName: KeyboardShortcuts.Name?
@@ -18,6 +25,9 @@ final class HotkeyManager {
     private var directHotkeyNames: [String: KeyboardShortcuts.Name] = [:] // bundle ID -> Name
 
     func register(config: Config, onTogglePalette: @escaping () -> Void, onToggleClipboardHistory: @escaping () -> Void) {
+        // KeyboardShortcuts unregisters by key combination, not by name.
+        // Release all old bindings before reusing a key for another action.
+        unregisterAll()
         shortcutLabels.removeAll(keepingCapacity: true)
         registerSingleHotkey(
             config.launcher.hotkey,
@@ -44,7 +54,6 @@ final class HotkeyManager {
         for layout in WindowLayout.allCases {
             let spec = config.windowShortcuts[layout.rawValue] ?? layout.defaultShortcut
             guard !spec.isEmpty, let shortcut = HotkeySpec.parse(spec), occupied.insert(shortcut).inserted else {
-                if let name = windowNames[layout] { KeyboardShortcuts.setShortcut(nil, for: name) }
                 if !spec.isEmpty {
                     logInvalid(spec: spec, context: "window_shortcuts.\(layout.rawValue) (invalid or duplicate)")
                 }
@@ -64,7 +73,6 @@ final class HotkeyManager {
             let context = "brightness_shortcuts.\(direction)"
             var name = brightnessNames[direction]
             guard let shortcut = HotkeySpec.parse(spec), occupied.insert(shortcut).inserted else {
-                if let name { KeyboardShortcuts.setShortcut(nil, for: name) }
                 if !spec.isEmpty { logInvalid(spec: spec, context: context) }
                 continue
             }
@@ -77,18 +85,18 @@ final class HotkeyManager {
     }
 
     func unregisterAll() {
-        for name in brightnessNames.values { KeyboardShortcuts.setShortcut(nil, for: name) }
+        for name in brightnessNames.values { setShortcut(nil, name) }
         for name in windowNames.values {
-            KeyboardShortcuts.setShortcut(nil, for: name)
+            setShortcut(nil, name)
         }
         if let paletteName {
-            KeyboardShortcuts.setShortcut(nil, for: paletteName)
+            setShortcut(nil, paletteName)
         }
         if let clipboardHistoryName {
-            KeyboardShortcuts.setShortcut(nil, for: clipboardHistoryName)
+            setShortcut(nil, clipboardHistoryName)
         }
         for name in directHotkeyNames.values {
-            KeyboardShortcuts.setShortcut(nil, for: name)
+            setShortcut(nil, name)
         }
     }
 
@@ -101,11 +109,6 @@ final class HotkeyManager {
     ) {
         guard let shortcut = HotkeySpec.parse(spec) else {
             logInvalid(spec: spec, context: logContext)
-            // Config is the source of truth: an edit that makes the spec invalid should clear
-            // whatever was bound before, not leave the last-valid shortcut silently active.
-            if let existing = name {
-                KeyboardShortcuts.setShortcut(nil, for: existing)
-            }
             return
         }
 
@@ -117,22 +120,13 @@ final class HotkeyManager {
             name = resolvedName
             KeyboardShortcuts.onKeyDown(for: resolvedName, action: action)
         }
-        KeyboardShortcuts.setShortcut(shortcut, for: resolvedName)
+        setShortcut(shortcut, resolvedName)
     }
 
     private func registerDirectHotkeys(_ entries: [HotkeyEntry]) {
-        var configuredBundleIDs = Set<String>()
-
         for entry in entries {
-            configuredBundleIDs.insert(entry.bundleID)
-
             guard let shortcut = HotkeySpec.parse(entry.key) else {
                 logInvalid(spec: entry.key, context: entry.bundleID)
-                // The bundle ID stays in `configuredBundleIDs`, so the cleanup loop below won't
-                // catch this one — clear it here instead of leaving the last-valid key active.
-                if let existing = directHotkeyNames[entry.bundleID] {
-                    KeyboardShortcuts.setShortcut(nil, for: existing)
-                }
                 continue
             }
 
@@ -148,11 +142,7 @@ final class HotkeyManager {
                 }
                 name = newName
             }
-            KeyboardShortcuts.setShortcut(shortcut, for: name)
-        }
-
-        for (bundleID, name) in directHotkeyNames where !configuredBundleIDs.contains(bundleID) {
-            KeyboardShortcuts.setShortcut(nil, for: name)
+            setShortcut(shortcut, name)
         }
     }
 
