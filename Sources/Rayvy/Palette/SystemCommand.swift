@@ -4,6 +4,7 @@ import Foundation
 enum SystemCommand {
     /// Builds the "Commands" section: system power actions, running-app management, and quitting
     /// Rayvy itself. Updated on workspace changes.
+    @MainActor
     static func makeItems(
         runningApps: [NSRunningApplication],
         onQuitRayvy: @escaping () -> Void,

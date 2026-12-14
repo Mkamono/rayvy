@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Rayvy is a small macOS-only launcher (menu-bar-less agent app), built with Swift Package Manager, not Xcode. It's the implementation of `SPEC.md` — read that file for the full product spec, config format, and (importantly) the explicit **out-of-scope list** (no fuzzy search, no GUI settings, no plugin/extension system, no cloud sync, no shell command execution, etc.). Treat `SPEC.md` as binding: don't add features it lists as out of scope, and don't reach for Go/Rust — Swift only.
+Rayvy is a small macOS-only launcher (agent app with a menu bar item only while Keep Awake is active), built with Swift Package Manager, not Xcode. It's the implementation of `SPEC.md` — read that file for the full product spec, config format, and (importantly) the explicit **out-of-scope list** (no fuzzy search, no GUI settings, no plugin/extension system, no cloud sync, no shell command execution, etc.). Treat `SPEC.md` as binding: don't add features it lists as out of scope, and don't reach for Go/Rust — Swift only.
 
 Design philosophy: smallness over feature growth. The core flow is intentionally just `Global Hotkey → Command Palette → Apps / Clipboard / System`.
 

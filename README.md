@@ -6,7 +6,7 @@ macOS向けの軽量ランチャー。`⌥Space` → Command Palette → アプ�
 
 ## 概要
 
-Rayvyは常駐型(Dock・メニューバーなし)の小さなmacOSアプリで、次の1本のフローだけを軸にしている。
+Rayvyは常駐型(Dockなし・メニューバーはKeep Awake中のみ)の小さなmacOSアプリで、次の1本のフローだけを軸にしている。
 
 ```text
 Global Hotkey → Command Palette → Apps / Clipboard History / System Commands
@@ -164,6 +164,7 @@ Rayvy Docs(このREADMEをGitHubで開く)、Quit Rayvy。
 
 **Keep Awake**（`caffeinate`、`スリープ防止` でも検索可）で、Macと画面の自動スリープを防止します。
 同じ検索で **Stop Keeping Awake** を選ぶか、Rayvyを終了すると解除されます。
+有効な間だけメニューバーにコーヒーカップが表示されます。カップから **Stop Keeping Awake** を選んでも解除できます。
 内部では `caffeinate -dims` を使います（`-s` はAC電源接続時のみ有効）。
 
 ## トラブルシューティング
