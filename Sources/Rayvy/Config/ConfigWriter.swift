@@ -1,7 +1,7 @@
 import Foundation
 import TOMLKit
 
-/// Edit only per-app hotkeys, leaving other settings in the TOML tree.
+/// Edit per-app settings, leaving other settings in the TOML tree.
 enum ConfigWriter {
     enum WriteError: Error {
         case parseFailed
@@ -10,21 +10,7 @@ enum ConfigWriter {
 
     /// A nil key clears all assignments for this app, including duplicate entries.
     static func setDirectHotkey(key: String?, bundleID: String, fileURL: URL = ConfigLoader.configFileURL) throws {
-        let contents: String
-        do {
-            contents = try String(contentsOf: fileURL, encoding: .utf8)
-        } catch CocoaError.fileReadNoSuchFile {
-            guard key != nil else { return }
-            contents = ConfigDefaults.template
-        }
-
-        let table: TOMLTable
-        do {
-            table = try TOMLTable(string: contents)
-        } catch {
-            throw WriteError.parseFailed
-        }
-
+        guard let table = try read(fileURL, create: key != nil) else { return }
         if let key {
             // TOMLKit copies inserted arrays, so mutate the array fetched from the table.
             if table["hotkeys"] == nil { table["hotkeys"] = TOMLArray() }
@@ -44,6 +30,41 @@ enum ConfigWriter {
             for index in matches.reversed() { entries.remove(at: index) }
         }
 
+        try save(table, to: fileURL)
+    }
+
+    static func setAutoQuit(seconds: Int?, bundleID: String, fileURL: URL = ConfigLoader.configFileURL) throws {
+        guard let table = try read(fileURL, create: seconds != nil) else { return }
+        if table["auto_quit"] == nil {
+            guard seconds != nil else { return }
+            table["auto_quit"] = TOMLTable()
+        }
+        guard let rules = table["auto_quit"]?.table else { throw WriteError.parseFailed }
+        if let seconds {
+            rules[bundleID] = seconds
+        } else {
+            rules.remove(at: bundleID)
+        }
+        try save(table, to: fileURL)
+    }
+
+    private static func read(_ fileURL: URL, create: Bool) throws -> TOMLTable? {
+        let contents: String
+        do {
+            contents = try String(contentsOf: fileURL, encoding: .utf8)
+        } catch CocoaError.fileReadNoSuchFile {
+            guard create else { return nil }
+            contents = ConfigDefaults.template
+        }
+
+        do {
+            return try TOMLTable(string: contents)
+        } catch {
+            throw WriteError.parseFailed
+        }
+    }
+
+    private static func save(_ table: TOMLTable, to fileURL: URL) throws {
         do {
             try table.convert().write(to: resolveSymlinkTarget(fileURL), atomically: true, encoding: .utf8)
         } catch {

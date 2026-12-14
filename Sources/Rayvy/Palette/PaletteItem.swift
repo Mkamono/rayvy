@@ -11,9 +11,7 @@ enum PaletteSection: String, CaseIterable {
 }
 
 /// A secondary action reachable via ⌘K on a selected item (Raycast-style), for things that don't
-/// belong on the primary Enter action. The one action that writes back to `config.toml` is
-/// Applications' "Assign Hotkey…" — see CLAUDE.md's "Config as source of truth" before adding
-/// another one.
+/// belong on the primary Enter action.
 struct PaletteAction: Identifiable {
     let id: String
     let title: String

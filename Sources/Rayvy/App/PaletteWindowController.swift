@@ -96,6 +96,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     /// Forwards `Config.hotkeys` to the view model so "Assign Hotkey…" can show the current
     /// binding. Called on initial load and every hot-reload — see `AppDelegate`.
     func updateConfig(_ config: Config, labels: [String: String]) {
+        viewModel.autoQuit = config.autoQuit
         viewModel.updateDirectHotkeys(config.hotkeys, labels: labels)
     }
 

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isEnabled: config.clipboard.enabled,
         excludedBundleIDs: config.clipboard.excludedBundleIDs
     )
+    private let autoQuit = AutoQuit()
     private let hotkeyManager = HotkeyManager()
     private var configWatcher: ConfigWatcher?
     private lazy var paletteWindowController = PaletteWindowController(
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
             onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() }
         )
+        autoQuit.update(config.autoQuit)
         paletteWindowController.updateConfig(config, labels: hotkeyManager.shortcutLabels)
 
         let watcher = ConfigWatcher { [weak self] newConfig in
@@ -64,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
             onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() }
         )
+        autoQuit.update(config.autoQuit)
         paletteWindowController.updateConfig(config, labels: hotkeyManager.shortcutLabels)
     }
 }

@@ -39,7 +39,7 @@ Directory layout mirrors `SPEC.md`'s "実装構成" section:
 
 ### Config as source of truth
 
-Per `SPEC.md`, `~/.config/rayvy/config.toml` is the *sole* source of truth for settings — there is no general GUI settings surface. The one carved-out exception is Direct Hotkey assignment: an app's ⌘K action menu can assign, change, or remove the selected app’s binding and write the update back to `config.toml`'s `[[hotkeys]]` array via `ConfigWriter` (`Config/ConfigWriter.swift`), which parses the file with TOMLKit's mutable `TOMLTable` so the rest of the document is preserved. It doesn't call back into `AppDelegate` directly — writing the file is enough, since `ConfigWatcher` picks up the change and hot-reloads it exactly like a manual edit, keeping the one-way reload flow intact. Don't extend `PaletteAction` beyond this one case (e.g. no editing `launcher.hotkey` or `clipboard.*` from the UI) — keep that boundary when adding new actions.
+Per `SPEC.md`, `~/.config/rayvy/config.toml` is the *sole* source of truth for settings — there is no general GUI settings surface. An app’s ⌘K actions may edit Direct Hotkeys (`[[hotkeys]]`) and Auto Quit delays (`[auto_quit]`, seconds keyed by bundle ID). Use ConfigWriter to preserve other TOML settings and let ConfigWatcher reload the file. Keep launcher and clipboard settings file-only.
 
 Config hot-reload flows one way: `ConfigWatcher` → `ConfigLoader.reload()` → `AppDelegate.applyConfig(_:)`, which re-applies clipboard settings, updates the command and app actions, and re-registers hotkeys. There's no reverse path.
 

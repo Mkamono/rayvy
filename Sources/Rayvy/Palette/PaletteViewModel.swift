@@ -39,6 +39,7 @@ final class PaletteViewModel {
     private let settingsItems = SettingsPage.pages.map { $0.item() }
     private var shortcutLabels: [String: String] = [:]
     var clipboardShortcut: String? { shortcutLabels["clipboard"] }
+    var autoQuit: [String: Int] = [:]
     private var directHotkeys: [String: String] = [:]
     /// Called after an action fires to dismiss the palette; passes whether the previously
     /// frontmost app should be reactivated (see `PaletteItem.dismissesToPreviousApp`).
@@ -226,6 +227,15 @@ final class PaletteViewModel {
                 pasteboard.setString(app.id, forType: .string)
             })
             actions += hotkeyActions(bundleID: app.id, name: app.name)
+            if AutoQuit.canConfigure(app.id) {
+                let delay = autoQuit[app.id]
+                let title = "Auto Quit (\(AutoQuitDialog.label(delay)))…"
+                actions.append(PaletteAction(id: "autoQuit", title: title, dismissesToPreviousApp: false) {
+                    DispatchQueue.main.async {
+                        AutoQuitDialog.show(name: app.name, bundleID: app.id, current: delay)
+                    }
+                })
+            }
 
             return PaletteItem(
                 id: "app.\(app.id)",

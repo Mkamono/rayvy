@@ -397,6 +397,7 @@ private extension PaletteItem {
 private extension PaletteAction {
     var symbol: String {
         switch id {
+        case "autoQuit": "timer"
         case "assignHotkey": "keyboard"
         case "copyBundleID": "doc.on.doc"
         case "quit": "power"

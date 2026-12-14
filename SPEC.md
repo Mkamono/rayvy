@@ -136,8 +136,9 @@ bundle_id = "com.apple.Safari"
 
 設定ファイルの変更は監視し、RayvyへHot Reloadする。
 
-汎用のGUI設定画面は作らない。唯一の例外として、Command PaletteのApp項目で⌘Kから開くアクションメニューに
+汎用のGUI設定画面は作らない。Command PaletteのApp項目で⌘Kから開くアクションメニューで、
 「Assign Hotkey」でDirect Hotkeyを設定する。設定済みのアプリには「Change Hotkey」と「Remove Hotkey」を表示し、変更・解除をconfig.tomlの `[[hotkeys]]` に反映する。
+「Auto Quit」ではアプリごとに非アクティブ後の通常終了までの秒数を選択・入力し、config.tomlの `[auto_quit]` に反映する。Offで解除する。
 それ以外の設定項目(launcher/clipboardのhotkeyや個別の設定値の編集など)はGUIから変更できるようにしない。
 
 ## ローカル状態
@@ -311,7 +312,7 @@ GUI・CLIで共通化したい処理が増えた場合は `RayvyCore` のSwift P
 * mise task連携
 * 高度なfuzzy search
 * Usage Ranking
-* 汎用のGUI設定画面(Direct Hotkeyの設定・変更・解除のみ例外)
+* 汎用のGUI設定画面(Direct HotkeyとAuto Quitのみ例外)
 * 独自Cloud Sync
 * 設定Migration
 * 設定Schema Versioning
