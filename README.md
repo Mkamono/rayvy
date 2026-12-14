@@ -40,6 +40,10 @@ Rayvy自身にはログイン時自動起動の仕組みは無い。必要なら
 同様に `[dotfiles]` の `"~/.config/rayvy/config.toml" = { mode = "track" }` を有効にすると、
 `config.toml` の変更履歴を `mise dot` (`mise dot save`/`mise dot history`など) で追跡できる。
 
+## ローカルビルド
+
+Xcode Command Line Tools を導入し、`./scripts/build-app.sh` を実行すると、ad-hoc 署名済みの `dist/Rayvy.app` が生成されます。固定の証明書を使う場合は、起動前にマシン側で署名してください。
+
 ## 使い方
 
 ランチャーのホットキー(デフォルト `⌥Space`)でCommand Paletteを開く。アプリ・System Commands・Clipboard
