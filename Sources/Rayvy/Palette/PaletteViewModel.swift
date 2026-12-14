@@ -104,7 +104,11 @@ final class PaletteViewModel {
             brightness = nil
             BrightnessController.shared.submit(.read)
         }
-        recomputeItems()
+        if let editor, value.isEmpty {
+            recomputeItems(keeping: "delay.\(autoQuit[editor.id] ?? 0)")
+        } else {
+            recomputeItems()
+        }
     }
 
     /// Keeps the "Assign Hotkey…" action's displayed current binding in sync with `Config`.

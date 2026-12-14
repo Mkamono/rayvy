@@ -101,6 +101,8 @@ final class AutoQuitTests: XCTestCase {
         XCTAssertFalse(model.hasResults)
         model.activateSelected()
         XCTAssertEqual(saves, 0)
+        model.setQuery("")
+        XCTAssertEqual(model.selectedID, "delay.180")
         model.setQuery("90s")
         model.activateSelected()
         XCTAssertEqual(model.selectedItem?.shortcut, "90 sec")
