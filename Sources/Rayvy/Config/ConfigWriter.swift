@@ -33,7 +33,7 @@ enum ConfigWriter {
         try save(table, to: fileURL)
     }
 
-    static func setAutoQuit(seconds: Int?, bundleID: String, fileURL: URL = ConfigLoader.configFileURL) throws {
+    static func setAutoQuit(seconds: Int?, bundleID: String, protectPlayback: Bool? = nil, fileURL: URL = ConfigLoader.configFileURL) throws {
         guard let table = try read(fileURL, create: seconds != nil) else { return }
         if table["auto_quit"] == nil {
             guard seconds != nil else { return }
@@ -42,8 +42,14 @@ enum ConfigWriter {
         guard let rules = table["auto_quit"]?.table else { throw WriteError.parseFailed }
         if let seconds {
             rules[bundleID] = seconds
+            if let protectPlayback {
+                if table["auto_quit_playback"] == nil { table["auto_quit_playback"] = TOMLTable() }
+                guard let options = table["auto_quit_playback"]?.table else { throw WriteError.parseFailed }
+                options[bundleID] = protectPlayback
+            }
         } else {
             rules.remove(at: bundleID)
+            table["auto_quit_playback"]?.table?.remove(at: bundleID)
         }
         try save(table, to: fileURL)
     }

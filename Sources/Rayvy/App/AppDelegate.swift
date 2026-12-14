@@ -36,12 +36,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
             onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() }
         )
-        autoQuit.update(config.autoQuit)
+        autoQuit.update(config.autoQuit, playback: config.playbackProtection)
         paletteWindowController.updateConfig(config, labels: hotkeyManager.shortcutLabels)
 
         let watcher = ConfigWatcher { [weak self] newConfig in
             self?.applyConfig(newConfig)
         }
+        watcher.onPendingChange = { [weak self] in self?.autoQuit.configChanging() }
         watcher.start()
         configWatcher = watcher
     }
@@ -55,18 +56,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyConfig(_ newConfig: Config) {
+        let refreshKeys = !newConfig.hasSameHotkeys(as: config)
         config = newConfig
 
         clipboardHistory.maxItems = newConfig.clipboard.maxItems
         clipboardMonitor.isEnabled = newConfig.clipboard.enabled
         clipboardMonitor.excludedBundleIDs = Set(newConfig.clipboard.excludedBundleIDs)
 
-        hotkeyManager.register(
-            config: newConfig,
-            onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
-            onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() }
-        )
-        autoQuit.update(config.autoQuit)
+        if refreshKeys {
+            hotkeyManager.register(
+                config: newConfig,
+                onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
+                onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() }
+            )
+        }
+        autoQuit.update(config.autoQuit, playback: config.playbackProtection)
         paletteWindowController.updateConfig(config, labels: hotkeyManager.shortcutLabels)
     }
 }

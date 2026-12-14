@@ -88,7 +88,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         var identity: String {
             switch self {
             case .heading(let text): return "header." + text
-            case .result(_, let item): return item.id + (item.shortcut ?? "")
+            case .result(_, let item): return item.id + (item.shortcut ?? "") + (item.section == .autoQuit ? item.subtitle ?? "" : "")
             case .action(_, let action): return action.id + action.title
             case .empty(let title, let detail): return title + detail
             }
@@ -218,11 +218,13 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         else { model.closeActionMenu() }
     }
     @objc private func more() {
-        if model.isActionMenuOpen { goBack() } else { model.toggleActionMenu() }
+        if model.inAutoQuit { model.backFromAutoQuit() }
+        else if model.isActionMenuOpen { goBack() } else { model.toggleActionMenu() }
     }
     @objc private func confirm() {
         if model.hotkeyCapture != nil { goBack() }
         else if model.isActionMenuOpen { model.activateActionMenuSelection() }
+        else if model.selectedItem == nil && model.inAutoQuit { model.backFromAutoQuit() }
         else if model.selectedItem == nil { model.dismiss() }
         else { model.activateSelected() }
     }
@@ -262,23 +264,30 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             subtitle.stringValue = item.title
             rows = item.actions.enumerated().map { .action($0.offset, $0.element) }
         } else {
-            let prompt = hotkeys ? "Search direct hotkeys…" : clipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…"
+            let prompt = model.autoQuitPrompt ?? (hotkeys ? "Search direct hotkeys…" : clipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…")
             if search.placeholderString != prompt {
                 search.placeholderString = prompt
-                search.setAccessibilityLabel(hotkeys ? "Search direct hotkeys" : clipboard ? "Search clipboard history" : "Search Rayvy")
-                badge.image = NSImage(systemSymbolName: hotkeys ? "keyboard" : clipboard ? "clipboard" : "magnifyingglass", accessibilityDescription: nil)
+                search.setAccessibilityLabel(prompt)
+                badge.image = NSImage(systemSymbolName: model.inAutoQuit ? "timer" : hotkeys ? "keyboard" : clipboard ? "clipboard" : "magnifyingglass", accessibilityDescription: nil)
             }
             for (section, items) in model.sections {
                 if section != .alerts {
                     let keys = section == .clipboard ? model.clipboardShortcut : nil
-                    rows.append(.heading(section.rawValue + (keys.map { "    " + $0 } ?? "")))
+                    rows.append(.heading((model.autoQuitHeading ?? section.rawValue) + (keys.map { "    " + $0 } ?? "")))
                 }
                 for item in items {
                     rows.append(.result(resultRows.count, item))
                     resultRows.append(rows.count - 1)
                 }
             }
-            if !model.hasResults {
+            if !model.hasResults && model.inAutoQuit {
+                if model.scopedSection == .delay {
+                    rows.append(.empty("Enter a duration from 1s to 24h", "Examples: 90s, 3m, 1h · Bare numbers mean seconds."))
+                } else {
+                    rows.append(.empty(model.query.isEmpty ? "No Auto Quit rules" : "No matching apps",
+                                       "Select an app in Rayvy and press ⌘K → Auto Quit…"))
+                }
+            } else if !model.hasResults {
                 let empty = hotkeys ? "No direct hotkeys assigned" : clipboard ? "No clipboard history yet" : "No items available"
                 rows.append(.empty(model.query.isEmpty ? empty : "No results",
                                    model.query.isEmpty ? (hotkeys ? "Select an app and press ⌘K to assign a hotkey." : clipboard ? "Copied text will appear here." : "") : "Try a different search."))
@@ -288,7 +297,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         let oldHighlight = highlighted
         highlighted = selectedRow
         let layout = rows.map(\.identity)
-        if lastLayout != layout {
+        if lastLayout != layout || model.scopedSection == .delay {
             lastLayout = layout
             table.reloadData()
         } else if model.selectedID == "system.brightness" {
@@ -335,6 +344,11 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             primary.title = "Select    ↵"
             secondary.title = "Back    esc"
             secondary.isHidden = false
+        } else if model.inAutoQuit {
+            primary.title = model.selectedItem == nil ? "Back    esc" : model.scopedSection == .autoQuit ? "Edit    ↵" :
+                model.selectedID == "delay.playback" ? "Toggle    ↵" : model.selectedID == "delay.custom" ? "Enter time    ↵" : "Apply    ↵"
+            secondary.title = "Back    esc"
+            secondary.isHidden = model.selectedItem == nil
         } else if let item = model.selectedItem {
             secondary.title = "Actions    ⌘K"
             secondary.isHidden = item.actions.isEmpty

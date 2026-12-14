@@ -39,7 +39,7 @@ Directory layout mirrors `SPEC.md`'s "実装構成" section:
 
 ### Config as source of truth
 
-Per `SPEC.md`, `~/.config/rayvy/config.toml` is the *sole* source of truth for settings — there is no general GUI settings surface. An app’s ⌘K actions may edit Direct Hotkeys (`[[hotkeys]]`) and Auto Quit delays (`[auto_quit]`, seconds keyed by bundle ID). Use ConfigWriter to preserve other TOML settings and let ConfigWatcher reload the file. Keep launcher and clipboard settings file-only.
+Per `SPEC.md`, `~/.config/rayvy/config.toml` is the *sole* source of truth for settings — there is no general GUI settings surface. An app’s ⌘K actions may edit Direct Hotkeys (`[[hotkeys]]`) and Auto Quit delays (`[auto_quit]`, seconds keyed by bundle ID) with optional playback protection (`[auto_quit_playback]`). Use ConfigWriter to preserve other TOML settings and let ConfigWatcher reload the file. Keep launcher and clipboard settings file-only.
 
 Config hot-reload flows one way: `ConfigWatcher` → `ConfigLoader.reload()` → `AppDelegate.applyConfig(_:)`, which re-applies clipboard settings, updates the command and app actions, and re-registers hotkeys. There's no reverse path.
 

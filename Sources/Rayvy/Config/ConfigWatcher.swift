@@ -7,8 +7,8 @@ import Foundation
 /// new file so it keeps watching after the replacement.
 final class ConfigWatcher {
     private var source: DispatchSourceFileSystemObject?
-    private var fileDescriptor: CInt = -1
     private var debounceWorkItem: DispatchWorkItem?
+    var onPendingChange: (() -> Void)?
     private let onChange: (Config) -> Void
 
     init(onChange: @escaping (Config) -> Void) {
@@ -34,11 +34,10 @@ final class ConfigWatcher {
 
     private func openSource() {
         let fileURL = ConfigLoader.configFileURL
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-
-        let fd = open(fileURL.path, O_EVTONLY)
+        // Keep listening for recreation after an editor removes the file.
+        let missing = !FileManager.default.fileExists(atPath: fileURL.path)
+        let fd = open(missing ? fileURL.deletingLastPathComponent().path : fileURL.path, O_EVTONLY)
         guard fd >= 0 else { return }
-        fileDescriptor = fd
 
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: fd,
@@ -47,31 +46,22 @@ final class ConfigWatcher {
         )
         source.setEventHandler { [weak self] in
             guard let self else { return }
+            self.onPendingChange?()
             self.scheduleReload()
-            if source.data.contains(.rename) || source.data.contains(.delete) {
+            if missing || source.data.contains(.rename) || source.data.contains(.delete) {
                 self.reopenAfterReplace()
             }
         }
-        source.setCancelHandler { [weak self] in
-            if let self, self.fileDescriptor >= 0 {
-                close(self.fileDescriptor)
-                self.fileDescriptor = -1
-            }
-        }
+        source.setCancelHandler { close(fd) }
         source.resume()
         self.source = source
     }
 
-    /// The old descriptor now points at a stale/unlinked inode (the editor replaced the file
-    /// rather than writing into it), so drop it and attach a fresh one to the file at the same
-    /// path. A short delay gives a write-temp-then-rename save time to finish before we reopen.
     private func reopenAfterReplace() {
         source?.setEventHandler {}
         source?.cancel()
         source = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-            self?.openSource()
-        }
+        openSource()
     }
 
     private func scheduleReload() {

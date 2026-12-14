@@ -88,6 +88,7 @@ final class PaletteViewModel {
         }
         isActionMenuOpen = false
         hotkeyCapture = nil
+        editor = nil
         scopedSection = scopedToClipboard ? .clipboard : nil
         recomputeItems()
     }
@@ -129,6 +130,11 @@ final class PaletteViewModel {
         }) { [weak self] layout in
             self?.onArrangeWindow?(layout)
         }
+        commandItems.append(PaletteItem(
+            id: "system.manageAutoQuit", section: .commands, title: "Manage Auto Quit", subtitle: nil,
+            icon: NSImage(systemSymbolName: "timer", accessibilityDescription: nil),
+            searchTerms: "autoquit 自動終了", action: { [weak self] in self?.manageAutoQuit() }
+        ))
         for index in commandItems.indices {
             commandItems[index].shortcut = shortcutLabels[commandItems[index].id]
         }
@@ -175,7 +181,7 @@ final class PaletteViewModel {
 
     private func recomputeItems(keeping id: String? = nil) {
         sections.removeAll(keepingCapacity: true)
-        if !alerts.isEmpty { sections.append((.alerts, alerts)) }
+        if !inAutoQuit && !alerts.isEmpty { sections.append((.alerts, alerts)) }
         func append(_ section: PaletteSection, _ items: [PaletteItem], limit: Int) {
             var rows: [PaletteItem] = []
             for item in items where PaletteSearch.matches(item, query: query) {
@@ -184,7 +190,12 @@ final class PaletteViewModel {
             }
             if !rows.isEmpty { sections.append((section, rows)) }
         }
-        if scopedSection == .clipboard {
+        if scopedSection == .autoQuit {
+            append(.autoQuit, ruleItems(), limit: autoQuit.count)
+        } else if scopedSection == .delay {
+            let choices = delayItems()
+            if !choices.isEmpty { sections.append((.delay, choices)) }
+        } else if scopedSection == .clipboard {
             append(.clipboard, clipboardItems, limit: clipboardItems.count)
         } else if scopedSection == .hotkeys {
             append(.hotkeys, makeHotkeyItems(), limit: directHotkeys.count)
@@ -205,7 +216,7 @@ final class PaletteViewModel {
         }
         flatItems = sections.flatMap { $0.1 }
         selectedIndex = id.flatMap { id in flatItems.firstIndex { $0.id == id } }
-            ?? (hasResults ? alerts.count : (query.isEmpty && !alerts.isEmpty ? 0 : nil))
+            ?? (inAutoQuit ? (flatItems.isEmpty ? nil : 0) : (hasResults ? alerts.count : (query.isEmpty && !alerts.isEmpty ? 0 : nil)))
         onUpdate?(.rows)
     }
 
@@ -229,11 +240,9 @@ final class PaletteViewModel {
             actions += hotkeyActions(bundleID: app.id, name: app.name)
             if AutoQuit.canConfigure(app.id) {
                 let delay = autoQuit[app.id]
-                let title = "Auto Quit (\(AutoQuitDialog.label(delay)))…"
-                actions.append(PaletteAction(id: "autoQuit", title: title, dismissesToPreviousApp: false) {
-                    DispatchQueue.main.async {
-                        AutoQuitDialog.show(name: app.name, bundleID: app.id, current: delay)
-                    }
+                let title = "Auto Quit (\(AutoQuitDelay.label(delay)))…"
+                actions.append(PaletteAction(id: "autoQuit", title: title) { [weak self] in
+                    self?.editDelay(id: app.id, name: app.name)
                 })
             }
 
@@ -247,6 +256,142 @@ final class PaletteViewModel {
                 actions: actions,
                 action: { [weak self] in AppLauncher.launch(app, query: self?.query ?? "") }
             )
+        }
+    }
+
+    var playbackProtection: [String: Bool] = [:]
+    var saveAutoQuit: (Int?, String, Bool) throws -> Void = { seconds, id, protect in
+        try ConfigWriter.setAutoQuit(seconds: seconds, bundleID: id, protectPlayback: protect)
+    }
+    private struct DelayEditor {
+        let id: String
+        let name: String
+        let fromList: Bool
+        let query: String
+        var protect: Bool
+        var custom = false
+        var failed = false
+    }
+    private var editor: DelayEditor?
+    var inAutoQuit: Bool { scopedSection == .autoQuit || scopedSection == .delay }
+    var autoQuitPrompt: String? {
+        if let editor {
+            return editor.custom ? "Enter a duration · 90s, 3m, 1h" : "Type a duration · 90s, 3m, 1h"
+        }
+        return scopedSection == .autoQuit ? "Search Auto Quit apps…" : nil
+    }
+    var autoQuitHeading: String? {
+        guard let editor else { return nil }
+        return editor.failed ? "Could not save config.toml · Try again" : "Auto Quit · " + editor.name
+    }
+
+    private func manageAutoQuit() {
+        previousQuery = query
+        query = ""
+        scopedSection = .autoQuit
+        recomputeItems()
+    }
+
+    func editDelay(id: String, name: String) {
+        editor = DelayEditor(id: id, name: name, fromList: scopedSection == .autoQuit,
+                             query: query, protect: playbackProtection[id] ?? false)
+        scopedSection = .delay
+        query = ""
+        recomputeItems(keeping: "delay.\(autoQuit[id] ?? 0)")
+    }
+
+    func backFromAutoQuit() {
+        if let current = editor {
+            if !query.isEmpty || current.custom {
+                query = ""
+                editor?.custom = false
+                editor?.failed = false
+                recomputeItems(keeping: "delay.\(autoQuit[current.id] ?? 0)")
+                return
+            }
+            editor = nil
+            scopedSection = current.fromList ? .autoQuit : nil
+            query = current.query
+            recomputeItems(keeping: (current.fromList ? "rule." : "app.") + current.id)
+        } else {
+            scopedSection = nil
+            query = previousQuery
+            recomputeItems(keeping: "system.manageAutoQuit")
+        }
+    }
+
+    private func ruleItems() -> [PaletteItem] {
+        let apps = Dictionary(appIndex.apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return autoQuit.map { id, seconds in
+            let app = apps[id]
+            let name = app?.name ?? id
+            return PaletteItem(id: "rule." + id, section: .autoQuit, title: name,
+                               subtitle: playbackProtection[id] == true ? "Skip during playback" : nil,
+                               searchTerms: id, shortcut: AutoQuitDelay.label(seconds), loadIcon: { app?.icon },
+                               action: { [weak self] in self?.editDelay(id: id, name: name) })
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    private func delayItems() -> [PaletteItem] {
+        guard let editor else { return [] }
+        let current = autoQuit[editor.id] ?? 0
+        func choice(_ seconds: Int) -> PaletteItem {
+            let symbol = seconds == current ? "checkmark.circle.fill" : "circle"
+            return PaletteItem(id: "delay.\(seconds)", section: .delay,
+                               title: AutoQuitDelay.label(seconds == 0 ? nil : seconds), subtitle: nil,
+                               icon: NSImage(systemSymbolName: symbol, accessibilityDescription: seconds == current ? "Selected" : nil),
+                               action: { [weak self] in self?.applyDelay(seconds) })
+        }
+        if !query.isEmpty || editor.custom {
+            if let seconds = AutoQuitDelay.parse(query) { return [choice(seconds)] }
+            return []
+        }
+        var values = [0] + AutoQuitDelay.presets
+        if current > 0 && !values.contains(current) { values.append(current); values.sort() }
+        var items = values.map(choice)
+        items.append(PaletteItem(id: "delay.custom", section: .delay, title: "Custom…", subtitle: "Type seconds, minutes or hours",
+                                 icon: NSImage(systemSymbolName: "timer", accessibilityDescription: nil),
+                                 action: { [weak self] in
+            self?.editor?.custom = true
+            self?.recomputeItems()
+        }))
+        items.insert(PaletteItem(id: "delay.playback", section: .delay, title: "Skip during playback",
+                                 subtitle: current == 0 ? "Choose a delay to apply this preference" : "Audio output or display kept awake",
+                                 icon: NSImage(systemSymbolName: "play.circle", accessibilityDescription: nil),
+                                 shortcut: editor.protect ? "On" : "Off", action: { [weak self] in
+            guard let self else { return }
+            self.editor?.protect.toggle()
+            if current > 0 { self.applyDelay(current, stay: true) }
+            else { self.recomputeItems(keeping: "delay.playback") }
+        }), at: 0)
+        return items
+    }
+
+    private func applyDelay(_ seconds: Int, stay: Bool = false) {
+        guard let current = editor else { return }
+        let value = seconds == 0 ? nil : seconds
+        do {
+            if autoQuit[current.id] != value || (value != nil && playbackProtection[current.id] != current.protect) {
+                try saveAutoQuit(value, current.id, current.protect)
+                autoQuit[current.id] = value
+                playbackProtection[current.id] = value == nil ? nil : current.protect
+                refreshApplications()
+            }
+        } catch {
+            editor?.failed = true
+            if stay { editor?.protect.toggle() }
+            recomputeItems(keeping: selectedID)
+            return
+        }
+        editor?.failed = false
+        if stay {
+            recomputeItems(keeping: "delay.playback")
+        } else if current.fromList {
+            query = ""
+            editor?.custom = false
+            backFromAutoQuit()
+        } else {
+            dismiss()
         }
     }
 
@@ -351,6 +496,7 @@ final class PaletteViewModel {
             item.action()
             return
         }
+        if inAutoQuit { item.action(); return }
         let scope = scopedSection
         item.action()
         guard scopedSection == scope, !isActionMenuOpen else { return }
@@ -389,7 +535,7 @@ final class PaletteViewModel {
         action.perform()
         // "Assign Hotkey…" leaves the palette open in capture mode instead of dismissing it, so
         // skip the usual close-on-action behavior when it just opened the capture screen.
-        if hotkeyCapture == nil && item.section != .hotkeys {
+        if !inAutoQuit && hotkeyCapture == nil && item.section != .hotkeys {
             onActivate?(action.dismissesToPreviousApp)
         }
     }

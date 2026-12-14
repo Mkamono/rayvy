@@ -1,63 +1,144 @@
 import AppKit
 
-/// One pending request per process. A cancelled quit never retries until the next switch.
+/// Monotonic deadlines, with no dependency on AppKit or wall-clock time.
+struct AutoQuitSchedule {
+    private(set) var deadlines: [pid_t: TimeInterval] = [:]
+    private(set) var foreground: pid_t?
+    private(set) var asleep = false
+
+    mutating func activate(_ pid: pid_t, rayvy: pid_t, previousDelay: Int?, now: TimeInterval) {
+        guard pid != rayvy else { return }
+        if let old = foreground, old != pid { reset(old, seconds: previousDelay, now: now) }
+        foreground = pid
+        deadlines[pid] = nil
+    }
+
+    mutating func reset(_ pid: pid_t, seconds: Int?, now: TimeInterval) {
+        deadlines[pid] = seconds.map { now + Double($0) }
+    }
+
+    mutating func remove(_ pid: pid_t) {
+        deadlines[pid] = nil
+        if foreground == pid { foreground = nil }
+    }
+
+    mutating func sleep() { asleep = true }
+
+    mutating func wake(now: TimeInterval, delay: (pid_t) -> Int?) {
+        asleep = false
+        for pid in Array(deadlines.keys) { reset(pid, seconds: delay(pid), now: now) }
+    }
+
+    mutating func takeDue(now: TimeInterval) -> [pid_t] {
+        guard !asleep else { return [] }
+        let due = deadlines.compactMap { $0.value <= now ? $0.key : nil }
+        for pid in due { deadlines[pid] = nil }
+        return due
+    }
+}
+
 @MainActor
 final class AutoQuit: NSObject {
-    static let validSeconds = 1...86_400
     private var delays: [String: Int] = [:]
-    private var timers: [pid_t: Timer] = [:]
+    private var protectPlayback: [String: Bool] = [:]
+    private var apps: [pid_t: NSRunningApplication] = [:]
+    private var schedule = AutoQuitSchedule()
+    private var timer: Timer?
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    private let ownPID = ProcessInfo.processInfo.processIdentifier
+    private var pendingConfig = false
 
     override init() {
         super.init()
         let center = NSWorkspace.shared.notificationCenter
-        center.addObserver(self, selector: #selector(deactivated), name: NSWorkspace.didDeactivateApplicationNotification, object: nil)
-        for event in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            center.addObserver(self, selector: #selector(activatedOrTerminated), name: event, object: nil)
-        }
-    }
-
-    func update(_ rules: [String: Int]) {
-        let old = delays
-        delays = rules.filter { Self.validSeconds.contains($0.value) && Self.canConfigure($0.key) }
-        guard old != delays else { return }
-        for app in SystemActions.runningApplications() {
-            guard let id = app.bundleIdentifier, old[id] != delays[id] else { continue }
-            cancel(app.processIdentifier)
-            if !app.isActive { schedule(app) }
-        }
+        center.addObserver(self, selector: #selector(activated), name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        center.addObserver(self, selector: #selector(terminated), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        center.addObserver(self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
+        center.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
+        if let front = NSWorkspace.shared.frontmostApplication { activate(front) }
     }
 
     static func canConfigure(_ id: String) -> Bool {
         !id.isEmpty && id != "com.apple.finder" && id != Bundle.main.bundleIdentifier
     }
 
-    @objc private func deactivated(_ event: Notification) {
-        guard let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-        schedule(app)
+    // Suspend expiry during the watcher's debounce, including invalid or deleted config.
+    func configChanging() {
+        pendingConfig = true
+        timer?.invalidate()
     }
 
-    @objc private func activatedOrTerminated(_ event: Notification) {
-        guard let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-        cancel(app.processIdentifier)
+    func update(_ rules: [String: Int], playback: [String: Bool] = [:]) {
+        pendingConfig = false
+        let old = delays
+        delays = rules.filter { AutoQuitDelay.validSeconds.contains($0.value) && Self.canConfigure($0.key) }
+        protectPlayback = playback
+        if old != delays {
+            for app in SystemActions.runningApplications() {
+                guard let id = app.bundleIdentifier, old[id] != delays[id] else { continue }
+                let pid = app.processIdentifier
+                apps[pid] = delays[id] == nil ? nil : app
+                let active = app.isActive || schedule.foreground == pid
+                schedule.reset(pid, seconds: active ? nil : delays[id], now: now)
+            }
+        }
+        arm()
     }
 
-    private func cancel(_ pid: pid_t) {
-        timers.removeValue(forKey: pid)?.invalidate()
-    }
-
-    private func schedule(_ app: NSRunningApplication) {
-        guard let id = app.bundleIdentifier, let seconds = delays[id], app.activationPolicy == .regular else { return }
+    private func activate(_ app: NSRunningApplication) {
         let pid = app.processIdentifier
-        cancel(pid)
-        timers[pid] = Timer.scheduledTimer(withTimeInterval: Double(seconds), repeats: false) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, self.timers[pid] === timer else { return }
-                self.timers[pid] = nil
-                guard self.delays[id] == seconds, !app.isTerminated, !app.isActive,
-                      app.activationPolicy == .regular, NSWorkspace.shared.frontmostApplication != app,
-                      ConfigLoader.reload()?.autoQuit[id] == seconds else { return }
+        guard pid != ownPID else { return }
+        let previous = schedule.foreground.flatMap { apps[$0]?.bundleIdentifier }.flatMap { delays[$0] }
+        schedule.activate(pid, rayvy: ownPID, previousDelay: previous, now: now)
+        if app.activationPolicy == .regular, let id = app.bundleIdentifier, delays[id] != nil { apps[pid] = app }
+        arm()
+    }
+
+    @objc private func activated(_ event: Notification) {
+        if let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication { activate(app) }
+    }
+
+    @objc private func terminated(_ event: Notification) {
+        guard let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+        apps[app.processIdentifier] = nil
+        schedule.remove(app.processIdentifier)
+        arm()
+    }
+
+    @objc private func sleep(_ event: Notification) {
+        schedule.sleep()
+        timer?.invalidate()
+    }
+
+    @objc private func wake(_ event: Notification) {
+        if let front = NSWorkspace.shared.frontmostApplication { activate(front) }
+        schedule.wake(now: now) { [apps, delays] pid in
+            apps[pid]?.bundleIdentifier.flatMap { delays[$0] }
+        }
+        arm()
+    }
+
+    private func arm() {
+        timer?.invalidate()
+        timer = nil
+        guard !pendingConfig, !schedule.asleep, let next = schedule.deadlines.values.min() else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: max(0.001, next - now), repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.expire() }
+        }
+    }
+
+    private func expire() {
+        guard !pendingConfig else { return }
+        for pid in schedule.takeDue(now: now) {
+            guard let app = apps[pid], !app.isTerminated, app.activationPolicy == .regular,
+                  let id = app.bundleIdentifier, let seconds = delays[id],
+                  !app.isActive, app != NSWorkspace.shared.frontmostApplication else { continue }
+            if protectPlayback[id] == true && PlaybackGuard.isBusy(app) {
+                schedule.reset(pid, seconds: max(30, seconds), now: now)
+            } else if !app.isActive && app != NSWorkspace.shared.frontmostApplication {
                 app.terminate()
             }
         }
+        arm()
     }
 }
