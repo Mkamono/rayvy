@@ -107,14 +107,21 @@ final class PaletteViewModelTests: XCTestCase {
         let icon = model.selectedItem?.loadIcon?()
         XCTAssertNotNil(icon)
         XCTAssertFalse(model.selectedItem?.actions.contains { $0.id == "removeHotkey" } == true)
+        if AutoQuit.canConfigure(app.id) {
+            XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "autoQuit" }?.title, "Auto Quit (Off)…")
+            model.autoQuit = [app.id: 180]
+        }
         model.updateDirectHotkeys([HotkeyEntry(key: "option+t", bundleID: app.id)])
+        if AutoQuit.canConfigure(app.id) {
+            XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "autoQuit" }?.title, "Auto Quit (3 min)…")
+        }
         model.reset()
         XCTAssertTrue(model.selectedItem?.loadIcon?() === icon)
         XCTAssertTrue(model.selectedItem?.actions.contains { $0.title.hasPrefix("Change Hotkey") } == true)
-        XCTAssertEqual(model.selectedItem?.actions.last?.title, "Remove Hotkey")
+        XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "removeHotkey" }?.title, "Remove Hotkey")
         model.updateDirectHotkeys([])
         model.reset()
-        XCTAssertEqual(model.selectedItem?.actions.last?.title, "Assign Hotkey…")
+        XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "assignHotkey" }?.title, "Assign Hotkey…")
     }
 
     @MainActor
