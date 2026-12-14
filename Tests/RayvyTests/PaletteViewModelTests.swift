@@ -4,6 +4,41 @@ import XCTest
 
 final class PaletteViewModelTests: XCTestCase {
     @MainActor
+    func testActionSearchKeepsParentAndRunsOnlyVisibleAction() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let history = ClipboardHistory(storageURL: url)
+        defer { history.flush(); try? FileManager.default.removeItem(at: url) }
+        let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
+        history.add(text: "https://example.org")
+        history.add(text: "example text")
+        model.reset(scopedToClipboard: true)
+        model.setQuery("example")
+        model.moveSelection(by: 1)
+        let target = model.selectedID
+        model.toggleActionMenu()
+        model.moveActionSelection(by: 1)
+        model.setQuery("nothing matches")
+        model.moveActionSelection(by: 1)
+        model.activateActionMenuSelection()
+        XCTAssertTrue(model.isActionMenuOpen)
+        XCTAssertTrue(model.filteredActions.isEmpty)
+        model.closeActionMenu()
+        XCTAssertEqual(model.searchText, "example")
+        XCTAssertEqual(model.selectedID, target)
+        model.toggleActionMenu()
+        XCTAssertEqual(model.searchText, "")
+        XCTAssertEqual(model.filteredActions.count, 2)
+        model.moveActionSelection(by: 1)
+        model.setQuery("  ReMo  ")
+        XCTAssertEqual(model.actionMenuSelectedIndex, 0)
+        XCTAssertEqual(model.filteredActions.map(\.id), ["remove"])
+        model.activateActionMenuSelection()
+        XCTAssertFalse(model.isActionMenuOpen)
+        XCTAssertEqual(model.searchText, "example")
+        XCTAssertEqual(model.selectedItem?.title, "example text")
+    }
+
+    @MainActor
     func testWebURLAction() {
         for text in ["javascript:alert(1)", "file:///tmp/test", "https://", "see https://example.org", "http://a\nhttps://b"] {
             XCTAssertNil(PaletteViewModel.webURL(text))

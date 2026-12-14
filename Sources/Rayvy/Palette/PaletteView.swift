@@ -246,12 +246,15 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         let show = model.showsSearch
         let returning = search.isHidden && show
         search.isHidden = !show
-        badge.isHidden = !show
-        clear.isHidden = !show || model.query.isEmpty
-        back.isHidden = show
+        badge.isHidden = !show || model.isActionMenuOpen
+        clear.isHidden = !show || model.searchText.isEmpty
+        back.isHidden = show && !model.isActionMenuOpen
         heading.isHidden = show
         subtitle.isHidden = show
-        if search.stringValue != model.query { search.stringValue = model.query }
+        if search.stringValue != model.searchText {
+            search.stringValue = model.searchText
+            search.currentEditor()?.selectedRange = NSRange(location: model.searchText.utf16.count, length: 0)
+        }
         rows.removeAll(keepingCapacity: true)
         resultRows.removeAll(keepingCapacity: true)
         if let capture = model.hotkeyCapture {
@@ -260,9 +263,13 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             let current = capture.currentKey.map { "Current   " + HotkeySpec.display($0) } ?? "No hotkey assigned"
             rows.append(.empty(capture.errorMessage ?? "Press a key combination", current))
         } else if model.isActionMenuOpen, let item = model.selectedItem {
-            heading.stringValue = "Actions"
-            subtitle.stringValue = item.title
-            rows = item.actions.enumerated().map { .action($0.offset, $0.element) }
+            let prompt = "Search actions…"
+            search.placeholderString = prompt
+            search.setAccessibilityLabel(prompt)
+            rows.append(.heading(item.displayTitle))
+            let actions = model.filteredActions
+            rows += actions.enumerated().map { .action($0.offset, $0.element) }
+            if actions.isEmpty { rows.append(.empty("No matching actions", "Try a different search.")) }
         } else {
             let prompt = model.autoQuitPrompt ?? (hotkeys ? "Search direct hotkeys…" : clipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…")
             if search.placeholderString != prompt {
@@ -312,7 +319,11 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
     }
 
     private var selectedRow: Int? {
-        if model.isActionMenuOpen { return model.actionMenuSelectedIndex }
+        if model.isActionMenuOpen {
+            let row = model.actionMenuSelectedIndex + 1 // Skip the target heading.
+            guard rows.indices.contains(row), case .action = rows[row] else { return nil }
+            return row
+        }
         guard let index = model.selectedIndex, resultRows.indices.contains(index) else { return nil }
         return resultRows[index]
     }
@@ -332,12 +343,14 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         }
         if let index = highlighted {
             table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-            table.scrollRowToVisible(model.showsSearch && model.selectedID == model.firstResultID ? 0 : index)
+            let first = model.isActionMenuOpen ? index == 1 : model.selectedID == model.firstResultID
+            table.scrollRowToVisible(first ? 0 : index)
         } else {
             table.deselectAll(nil)
             table.scrollRowToVisible(0)
         }
         secondary.isHidden = true
+        primary.isHidden = model.isActionMenuOpen && highlighted == nil
         hint.isHidden = highlighted == nil
         if model.hotkeyCapture != nil { primary.title = "Cancel    esc" }
         else if model.isActionMenuOpen {

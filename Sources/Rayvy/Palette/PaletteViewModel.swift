@@ -21,13 +21,20 @@ final class PaletteViewModel {
     var onUpdate: ((Update) -> Void)?
     private var previousQuery = ""
     private(set) var scopedSection: PaletteSection?
-    private(set) var isActionMenuOpen = false
+    private var actionQuery: String?
+    var isActionMenuOpen: Bool { actionQuery != nil }
+    var searchText: String { actionQuery ?? query }
+    var filteredActions: [PaletteAction] {
+        guard let actionQuery, let item = selectedItem else { return [] }
+        let term = actionQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty ? item.actions : item.actions.filter { $0.title.localizedCaseInsensitiveContains(term) }
+    }
     private(set) var actionMenuSelectedIndex = 0
     private(set) var hotkeyCapture: HotkeyCaptureState?
     private var alerts: [PaletteItem] = []
     var canPaste: Bool { alerts.isEmpty }
 
-    var showsSearch: Bool { !isActionMenuOpen && hotkeyCapture == nil }
+    var showsSearch: Bool { hotkeyCapture == nil }
     var firstResultID: String? { sections.first(where: { $0.0 != .alerts })?.1.first?.id }
     var hasResults: Bool { firstResultID != nil }
 
@@ -86,7 +93,7 @@ final class PaletteViewModel {
             commandItems[index] = KeepAwake.shared.item()
             commandItems[index].shortcut = shortcutLabels[KeepAwake.commandID]
         }
-        isActionMenuOpen = false
+        actionQuery = nil
         hotkeyCapture = nil
         editor = nil
         scopedSection = scopedToClipboard ? .clipboard : nil
@@ -95,6 +102,13 @@ final class PaletteViewModel {
 
     // Update results in the same event as the edit, before a following Return.
     func setQuery(_ value: String) {
+        if isActionMenuOpen {
+            guard value != actionQuery else { return }
+            actionQuery = value
+            actionMenuSelectedIndex = 0
+            onUpdate?(.rows)
+            return
+        }
         guard value != query else { return }
         let previous = brightnessRequest
         applyingBrightness = false
@@ -117,7 +131,7 @@ final class PaletteViewModel {
         shortcutLabels = labels
         directHotkeys = Dictionary(entries.map { ($0.bundleID, $0.key) }, uniquingKeysWith: { _, latest in latest })
         refreshApplications()
-        if showsSearch { recomputeItems(keeping: selectedID) }
+        if showsSearch && !isActionMenuOpen { recomputeItems(keeping: selectedID) }
     }
 
     // Keep the displayed rows stable while the user is choosing an action.
@@ -515,27 +529,28 @@ final class PaletteViewModel {
     /// items with no secondary actions (currently: system commands).
     func toggleActionMenu() {
         guard let item = selectedItem, !item.actions.isEmpty else { return }
-        isActionMenuOpen.toggle()
+        actionQuery = isActionMenuOpen ? nil : ""
         actionMenuSelectedIndex = 0
         onUpdate?(.rows)
     }
 
     func closeActionMenu() {
-        isActionMenuOpen = false
+        actionQuery = nil
         onUpdate?(.rows)
     }
 
     func moveActionSelection(by offset: Int) {
-        guard let item = selectedItem, !item.actions.isEmpty else { return }
-        let count = item.actions.count
+        let count = filteredActions.count
+        guard count > 0 else { return }
         actionMenuSelectedIndex = min(max(actionMenuSelectedIndex + offset, 0), count - 1)
         onUpdate?(.selection)
     }
 
     func activateActionMenuSelection() {
-        guard let item = selectedItem, item.actions.indices.contains(actionMenuSelectedIndex) else { return }
-        let action = item.actions[actionMenuSelectedIndex]
-        isActionMenuOpen = false
+        let actions = filteredActions
+        guard let item = selectedItem, actions.indices.contains(actionMenuSelectedIndex) else { return }
+        let action = actions[actionMenuSelectedIndex]
+        actionQuery = nil
         action.perform()
         // "Assign Hotkey…" leaves the palette open in capture mode instead of dismissing it, so
         // skip the usual close-on-action behavior when it just opened the capture screen.
@@ -548,7 +563,7 @@ final class PaletteViewModel {
     /// menu. `PaletteWindowController`'s key monitor routes the next key event to
     /// `handleHotkeyCapture(event:)` instead of normal palette navigation while this is non-nil.
     func beginHotkeyCapture(bundleID: String, appName: String) {
-        isActionMenuOpen = false
+        actionQuery = nil
         hotkeyCapture = HotkeyCaptureState(bundleID: bundleID, appName: appName, currentKey: directHotkeys[bundleID], errorMessage: nil)
         onUpdate?(.rows)
     }
