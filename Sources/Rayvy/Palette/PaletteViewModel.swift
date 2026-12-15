@@ -269,6 +269,7 @@ final class PaletteViewModel {
                 section: .applications,
                 title: app.name,
                 subtitle: nil,
+                searchTerms: app.searchTerms,
                 shortcut: directHotkeys[app.id].flatMap(HotkeySpec.parse)?.description,
                 loadIcon: { app.icon },
                 actions: actions,

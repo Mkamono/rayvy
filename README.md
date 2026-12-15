@@ -49,6 +49,10 @@ Xcode Command Line Tools を導入し、`./scripts/build-app.sh` を実行する
 ランチャーのホットキー(デフォルト `⌥Space`)でCommand Paletteを開く。アプリ・System Commands・Clipboard
 Historyをまとめて検索できる(fuzzyではない単純な文字列一致)。矢印キーとReturnで選択、Escapeで閉じる。
 
+Chrome・Brave・Vivaldi などからインストールした Web アプリ（PWA）は、`~/Applications` 直下の
+`* Apps.localized` または `* Apps` フォルダ内も自動検出します。アプリ名とブラウザが登録した名前で検索でき、
+Return で起動、⌘K でショートカットや自動終了を設定できます。ブラウザ内のブックマークは対象外です。
+
 ⌘Kのヒントが出ている項目(アプリ、Clipboard Historyの各項目)は `⌘K` でアクションメニューを開ける(Quit、
 Reveal in Finder、Copy Bundle ID、Assign Hotkey…など)。
 ⌘K の後に文字を入力するとアクション名を大文字・小文字を区別せず部分一致で絞り込めます。↑↓で選んで Return で実行、Esc または ⌘K で元の検索語と選択位置に戻ります。
