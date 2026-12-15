@@ -20,4 +20,14 @@ final class WindowLayoutTests: XCTestCase {
         XCTAssertEqual(WindowLayout.bottom.position(for: CGSize(width: 1710, height: 1200), in: display),
                        CGPoint(x: 0, y: 30))
     }
+
+    func testMoveRestoringPreviousWidthDoesNotLeaveWindowOffscreen() {
+        let screen = CGRect(x: 0, y: 30, width: 1920, height: 1050)
+        var frame = WindowLayout.right.target(in: screen)
+        XCTAssertNil(WindowLayout.right.edgeCorrection(for: frame, in: screen))
+        frame.size.width = 1920
+        XCTAssertEqual(WindowLayout.right.edgeCorrection(for: frame, in: screen), screen.origin)
+        frame.size.width = 1767
+        XCTAssertEqual(WindowLayout.right.edgeCorrection(for: frame, in: screen), CGPoint(x: 153, y: 30))
+    }
 }

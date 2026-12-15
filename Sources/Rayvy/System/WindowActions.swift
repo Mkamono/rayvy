@@ -56,6 +56,12 @@ enum WindowLayout: String, CaseIterable {
         let y = self == .bottom ? max(visible.minY, visible.maxY - size.height) : visible.minY
         return CGPoint(x: x, y: y)
     }
+
+    func edgeCorrection(for frame: CGRect, in visible: CGRect) -> CGPoint? {
+        guard (self == .right && frame.maxX > visible.maxX)
+            || (self == .bottom && frame.maxY > visible.maxY) else { return nil }
+        return position(for: frame.size, in: visible)
+    }
 }
 
 enum WindowActions {
@@ -101,6 +107,20 @@ enum WindowActions {
             return
         }
 
+        // With enhanced UI enabled, an animated AX move can restore the pre-resize
+        // width even when AXSize already reports the requested width.
+        let enhancedUI = "AXEnhancedUserInterface"
+        let wasEnhanced = attribute(app, enhancedUI) as? Bool == true
+        if wasEnhanced {
+            AXUIElementSetAttributeValue(app, enhancedUI as CFString, kCFBooleanFalse)
+        }
+        defer {
+            // Electron can apply the change while returning an AX error.
+            if wasEnhanced {
+                AXUIElementSetAttributeValue(app, enhancedUI as CFString, kCFBooleanTrue)
+            }
+        }
+
         let target = layout.target(in: screen.visible)
         // Some apps clamp the resize to the space remaining at the current origin.
         let moveFirst = layout == .fill && before.origin != target.origin
@@ -120,6 +140,10 @@ enum WindowActions {
             _ = setPosition(before.origin, on: window)
             log.error("layout=\(layout.rawValue, privacy: .public) app=\(bundleID, privacy: .public) move failed")
             return
+        }
+        if let moved = frame(of: window),
+           let correction = layout.edgeCorrection(for: moved, in: screen.visible) {
+            _ = setPosition(correction, on: window)
         }
         if let after = frame(of: window) {
             log.notice("layout=\(layout.rawValue, privacy: .public) app=\(bundleID, privacy: .public) before=\(before.width, privacy: .public)x\(before.height, privacy: .public) after=\(after.width, privacy: .public)x\(after.height, privacy: .public) position=\(after.minX, privacy: .public),\(after.minY, privacy: .public) display=\(screen.visible.minX, privacy: .public),\(screen.visible.minY, privacy: .public),\(screen.visible.width, privacy: .public)x\(screen.visible.height, privacy: .public)")
