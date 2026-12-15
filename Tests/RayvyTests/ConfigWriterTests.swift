@@ -21,7 +21,7 @@ final class ConfigWriterTests: XCTestCase {
         let dir = tempFileURL!
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let main = dir.appendingPathComponent("config.toml")
-        let local = ConfigLoader.localRulesURL(for: main)
+        let local = dir.appendingPathComponent("auto-quit.toml")
         let original = "local_auto_quit = true\n[clipboard]\nmax_items = 42"
         try original.write(to: main, atomically: true, encoding: .utf8)
         XCTAssertEqual(ConfigLoader.load(from: main)?.autoQuit, [:])

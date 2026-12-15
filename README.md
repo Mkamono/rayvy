@@ -71,10 +71,11 @@ Reveal in Finder、Copy Bundle ID、Assign Hotkey…など)。
 `~/.config/rayvy/config.toml` の `[auto_quit]` に `"com.example.App" = 180` のように秒数を、
 `[auto_quit_playback]` に同じアプリIDで `true` または `false` を保存します。
 
-自動終了を端末別にする場合は、両方のセクションを `~/.config/rayvy/auto-quit.local.toml` に移し、
+自動終了を端末別にする場合は、両方のセクションを `~/.config/rayvy/auto-quit.toml` に移し、
 `config.toml` の最初のセクションより前に `local_auto_quit = true` を指定します。
 このとき自動終了と再生保護はローカルファイルだけを読み書きします。ファイルがない Mac では自動終了は未設定です。
-同期対象は `config.toml` のみにしてください。共有する各 Mac で Rayvy v0.16.0 以降が必要です。
+`config.toml` は共通で同期し、`auto-quit.toml` は必要なプロファイルだけで追跡できます。
+v0.16.0 の `auto-quit.local.toml` を使っている場合は `auto-quit.toml` に改名してください。
 
 ### アプリの表示順
 

@@ -32,7 +32,7 @@ enum ConfigLoader {
     }
 
     static func localRulesURL(for file: URL) -> URL {
-        file.deletingLastPathComponent().appendingPathComponent("auto-quit.local.toml")
+        file.deletingLastPathComponent().appendingPathComponent("auto-quit.toml")
     }
 
     static func load(from fileURL: URL) -> Config? {
