@@ -87,6 +87,8 @@ enum SystemCommand {
             )
         ]
 
+        items += NotificationCommand.allCases.map { $0.item }
+
         for layout in WindowLayout.allCases {
             items.append(PaletteItem(
                 id: "window.\(layout.rawValue)",

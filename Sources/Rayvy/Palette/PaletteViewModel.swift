@@ -217,6 +217,8 @@ final class PaletteViewModel {
             append(.clipboard, clipboardItems, limit: clipboardItems.count)
         } else if scopedSection == .hotkeys {
             append(.hotkeys, makeHotkeyItems(), limit: directHotkeys.count)
+        } else if let position = NotificationCommand.position(query) {
+            sections.append((.commands, [NotificationCommand.numberedItem(position)]))
         } else if let request = brightnessRequest {
             sections.append((.commands, [brightnessItem(request)]))
         } else {

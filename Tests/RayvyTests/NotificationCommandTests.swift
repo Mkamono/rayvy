@@ -1,0 +1,41 @@
+import XCTest
+@testable import Rayvy
+
+final class NotificationCommandTests: XCTestCase {
+    func testPositions() {
+        XCTAssertEqual(NotificationCommand.position("通知 2"), 2)
+        XCTAssertEqual(NotificationCommand.position("Notification  3"), 3)
+        for query in ["通知", "通知 0", "通知 -1", "通知 2 3", "通知 all", "other 1"] {
+            XCTAssertNil(NotificationCommand.position(query))
+        }
+        let banners = ["first", "second", "third"]
+        XCTAssertEqual(NotificationCommand.dismiss.targets(banners, position: 2), ["second"])
+        XCTAssertTrue(NotificationCommand.dismiss.targets(banners, position: 4).isEmpty)
+        XCTAssertTrue(NotificationCommand.dismiss.targets([String](), position: 1).isEmpty)
+        XCTAssertEqual(NotificationCommand.banners.targets(banners, position: 1), banners[...])
+        XCTAssertTrue(NotificationCommand.clear.targets(banners, position: 1).isEmpty)
+    }
+
+    func testOnlyExplicitNotificationActions() {
+        XCTAssertTrue(NotificationCommand.isClose("閉じる"))
+        XCTAssertTrue(NotificationCommand.isClose("Close"))
+        XCTAssertTrue(NotificationCommand.isClearAll("すべての通知を消去"))
+        XCTAssertTrue(NotificationCommand.isClearAll("Clear All Notifications"))
+        for action in ["AXPress", "開く", "バナーのみを消去", "詳細を表示", "Reply", ""] {
+            XCTAssertFalse(NotificationCommand.isClose(action))
+            XCTAssertFalse(NotificationCommand.isClearAll(action))
+        }
+    }
+
+    @MainActor
+    func testPaletteSearch() {
+        let items = NotificationCommand.allCases.map { $0.item }
+        XCTAssertEqual(PaletteSearch.filter(items, query: "通知").count, 4)
+        XCTAssertEqual(PaletteSearch.filter(items, query: "notification").count, 4)
+        let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
+        model.reset()
+        model.setQuery("通知 2")
+        XCTAssertEqual(model.selectedID, "notifications.dismiss.2")
+    }
+}
