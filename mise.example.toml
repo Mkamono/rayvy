@@ -1,7 +1,7 @@
 [bootstrap.packages."macos-app:rayvy"]
-version = "0.18.0"
+version = "0.18.1"
 url = "https://github.com/Mkamono/rayvy/releases/download/v{{version}}/Rayvy-{{version}}-arm64.zip"
-sha256 = "a6baa30ea3a94b8a38a7048a87894db0f3a5070876d56b8e8ea6e1fd16aab4d7"
+sha256 = "3a71209ea4b7be541aeb6510c0009f8803e62afa0f8c2b6789ff1a37b76cf4d2"
 artifact = "Rayvy.app"
 os = "macos/arm64"
 
