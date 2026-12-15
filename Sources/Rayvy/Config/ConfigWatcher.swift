@@ -1,12 +1,12 @@
 import Foundation
 
-/// Watches `~/.config/rayvy/config.toml` for changes and notifies a callback with the reloaded
+/// Watches the main config and optional local rules for changes and notifies a callback with the reloaded
 /// config. Watches the file itself (so in-place saves, which don't touch the containing
 /// directory's entries, are seen), and on a rename/delete event — which most editors do on save,
 /// replacing the file's inode rather than writing into it — re-opens a fresh descriptor on the
 /// new file so it keeps watching after the replacement.
 final class ConfigWatcher {
-    private var source: DispatchSourceFileSystemObject?
+    private var sources: [DispatchSourceFileSystemObject] = []
     private var debounceWorkItem: DispatchWorkItem?
     var onPendingChange: (() -> Void)?
     private let onChange: (Config) -> Void
@@ -21,19 +21,29 @@ final class ConfigWatcher {
         let directoryURL = ConfigLoader.configDirectoryURL
         try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
 
-        openSource()
+        openSources()
     }
 
     func stop() {
-        source?.setEventHandler {}
-        source?.cancel()
-        source = nil
+        closeSources()
         debounceWorkItem?.cancel()
         debounceWorkItem = nil
     }
 
-    private func openSource() {
-        let fileURL = ConfigLoader.configFileURL
+    private func closeSources() {
+        for source in sources {
+            source.setEventHandler {}
+            source.cancel()
+        }
+        sources.removeAll()
+    }
+
+    private func openSources() {
+        openSource(ConfigLoader.configFileURL)
+        openSource(ConfigLoader.localRulesURL(for: ConfigLoader.configFileURL))
+    }
+
+    private func openSource(_ fileURL: URL) {
         // Keep listening for recreation after an editor removes the file.
         let missing = !FileManager.default.fileExists(atPath: fileURL.path)
         let fd = open(missing ? fileURL.deletingLastPathComponent().path : fileURL.path, O_EVTONLY)
@@ -46,22 +56,17 @@ final class ConfigWatcher {
         )
         source.setEventHandler { [weak self] in
             guard let self else { return }
+            if missing && !FileManager.default.fileExists(atPath: fileURL.path) { return }
             self.onPendingChange?()
             self.scheduleReload()
             if missing || source.data.contains(.rename) || source.data.contains(.delete) {
-                self.reopenAfterReplace()
+                self.closeSources()
+                self.openSources()
             }
         }
         source.setCancelHandler { close(fd) }
         source.resume()
-        self.source = source
-    }
-
-    private func reopenAfterReplace() {
-        source?.setEventHandler {}
-        source?.cancel()
-        source = nil
-        openSource()
+        sources.append(source)
     }
 
     private func scheduleReload() {

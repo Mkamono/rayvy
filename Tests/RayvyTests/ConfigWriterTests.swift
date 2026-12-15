@@ -17,6 +17,30 @@ final class ConfigWriterTests: XCTestCase {
         super.tearDown()
     }
 
+    func testLocalRulesStaySeparateFromSharedHotkeys() throws {
+        let dir = tempFileURL!
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let main = dir.appendingPathComponent("config.toml")
+        let local = ConfigLoader.localRulesURL(for: main)
+        let original = "local_auto_quit = true\n[clipboard]\nmax_items = 42"
+        try original.write(to: main, atomically: true, encoding: .utf8)
+        XCTAssertEqual(ConfigLoader.load(from: main)?.autoQuit, [:])
+        try ConfigWriter.setAutoQuit(seconds: 90, bundleID: "org.test", protectPlayback: true, fileURL: main)
+        XCTAssertEqual(try String(contentsOf: main, encoding: .utf8), original)
+        let bytes = try Data(contentsOf: local)
+        try ConfigWriter.setDirectHotkey(key: "option+s", bundleID: "org.test", fileURL: main)
+        XCTAssertEqual(try Data(contentsOf: local), bytes)
+        let loaded = try XCTUnwrap(ConfigLoader.load(from: main))
+        XCTAssertEqual(loaded.autoQuit, ["org.test": 90])
+        XCTAssertEqual(loaded.playbackProtection, ["org.test": true])
+        XCTAssertEqual(loaded.clipboard.maxItems, 42)
+        XCTAssertEqual(loaded.hotkeys.first?.key, "option+s")
+        try ConfigWriter.setAutoQuit(seconds: nil, bundleID: "org.test", fileURL: main)
+        XCTAssertEqual(ConfigLoader.load(from: main)?.autoQuit, [:])
+        try "[".write(to: local, atomically: true, encoding: .utf8)
+        XCTAssertNil(ConfigLoader.load(from: main))
+    }
+
     func testAddsNewHotkeyEntryPreservingRestOfFile() throws {
         let original = """
         [launcher]

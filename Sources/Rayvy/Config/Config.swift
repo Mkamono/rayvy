@@ -56,6 +56,7 @@ struct Config: Equatable, Decodable {
     var hotkeys: [HotkeyEntry] = []
     var brightnessShortcuts: [String: String] = [:]
     var playbackProtection: [String: Bool] = [:]
+    var localAutoQuit = false
     var autoQuit: [String: Int] = [:]
     var windowShortcuts: [String: String] = [:]
 
@@ -65,6 +66,7 @@ struct Config: Equatable, Decodable {
         case hotkeys
         case brightnessShortcuts = "brightness_shortcuts"
         case playbackProtection = "auto_quit_playback"
+        case localAutoQuit = "local_auto_quit"
         case autoQuit = "auto_quit"
         case windowShortcuts = "window_shortcuts"
     }
@@ -78,6 +80,7 @@ struct Config: Equatable, Decodable {
         self.hotkeys = try container.decodeIfPresent([HotkeyEntry].self, forKey: .hotkeys) ?? []
         self.brightnessShortcuts = try container.decodeIfPresent([String: String].self, forKey: .brightnessShortcuts) ?? [:]
         self.playbackProtection = try container.decodeIfPresent([String: Bool].self, forKey: .playbackProtection) ?? [:]
+        self.localAutoQuit = try container.decodeIfPresent(Bool.self, forKey: .localAutoQuit) ?? false
         self.autoQuit = try container.decodeIfPresent([String: Int].self, forKey: .autoQuit) ?? [:]
         self.windowShortcuts = try container.decodeIfPresent([String: String].self, forKey: .windowShortcuts) ?? [:]
     }
