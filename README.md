@@ -207,3 +207,26 @@ xattr -d com.apple.quarantine /Applications/Rayvy.app
 
 アプリ、ウインドウ配置、外部モニターの輝度調整は、割り当てたキーを検索結果の右端に表示します。
 クリップボード履歴を開くキーは履歴の見出しに表示します。
+
+## リリース
+
+Apple Silicon の Mac で GitHub CLI にログインし、main に変更を push して CI を確認します。公開には `mise.example.toml` より新しいバージョンを指定します。
+
+```sh
+scripts/release.sh --dry-run
+scripts/release.sh --publish X.Y.Z  # 実際のバージョンに置き換える
+```
+
+コミット済みの HEAD を一時ディレクトリでテスト、ビルドし、ZIP を展開して署名、arm64、バージョンを検証します。未追跡ファイルは含みません。公開時はリモートの main と一致し、追跡ファイルに変更がない状態で実行します。スクリプトがタグと GitHub Release を作成し、再取得した ZIP の SHA-256 を照合して `mise.example.toml` を main に反映します。
+
+Xcode 本体がある場合は `swift test` を実行します。Command Line Tools のみの場合は、同じコミットの main の CI で XCTest が成功していることを公開前に確認します。
+
+Mac が使えない場合は、最新の main から次の手順で GitHub ホストのランナーを使います。タグの push だけでは公開されません。
+
+```sh
+tag=vX.Y.Z
+git push origin "HEAD:refs/tags/$tag"
+gh workflow run release.yml --ref "$tag"
+```
+
+同じ版を両方から公開しないでください。失敗した場合はタグ、Release、配布ファイル、`mise.example.toml` の順に確認し、完了した処理を繰り返さずに残りを復旧します。
