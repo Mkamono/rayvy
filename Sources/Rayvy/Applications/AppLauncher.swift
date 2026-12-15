@@ -17,19 +17,52 @@ enum AppLauncher {
         launch(at: url, bundleID: bundleID, query: "")
     }
 
-    /// Direct Hotkey behavior: if the app isn't running, launch it. If it's running but not
-    /// frontmost, bring it to the front. If it's already frontmost, hide it (⌘H-equivalent) so a
-    /// second press of the same hotkey acts as a toggle.
+    /// Restore a minimized window before applying the usual activate/hide toggle.
     static func toggle(bundleID: String) {
         guard let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleID }) else {
             if pending.enqueue(bundleID) { flushWhenReleased() }
             return
         }
-        if running.isActive {
+        if let window = minimizedWindowToRestore(in: running) {
+            if running.isHidden { running.unhide() }
+            running.activate()
+            if AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success {
+                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                AppUsage.shared.record(bundleID: bundleID)
+            }
+        } else if running.isActive {
             running.hide()
         } else if running.activate() {
             AppUsage.shared.record(bundleID: bundleID)
         }
+    }
+
+    private static func minimizedWindowToRestore(in app: NSRunningApplication) -> AXUIElement? {
+        guard AXIsProcessTrusted() else { return nil }
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        func read(_ target: AXUIElement, _ attribute: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(target, attribute as CFString, &value) == .success else { return nil }
+            return value
+        }
+        guard let windows = read(element, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
+        return windowToRestore(windows) { window in
+            AXUIElementSetMessagingTimeout(window, 0.2)
+            if read(window, kAXSubroleAttribute) as? String == kAXFloatingWindowSubrole { return nil }
+            return read(window, kAXMinimizedAttribute) as? Bool
+        }
+    }
+
+    // AX lists windows front to back. Leave other minimized documents in the Dock.
+    nonisolated static func windowToRestore<Window>(_ windows: [Window], minimized: (Window) -> Bool?) -> Window? {
+        var candidate: Window?
+        for window in windows {
+            guard let isMinimized = minimized(window) else { continue }
+            guard isMinimized else { return nil }
+            if candidate == nil { candidate = window }
+        }
+        return candidate
     }
 
     // Some apps interpret held modifiers at startup (e.g. Option starts Zen in
