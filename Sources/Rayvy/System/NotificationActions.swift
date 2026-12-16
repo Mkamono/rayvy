@@ -42,6 +42,10 @@ enum NotificationCommand: String, CaseIterable {
         return items[(position-1)..<position]
     }
 
+    static func isBanner(_ subrole: String?) -> Bool {
+        subrole == "AXNotificationCenterAlert" || subrole == "AXNotificationCenterBanner"
+    }
+
     static func isClose(_ label: String) -> Bool {
         ["閉じる", "Close", "Dismiss"].contains(label)
     }
@@ -71,7 +75,7 @@ enum NotificationActions {
                 let selected = command.targets(targets, position: position)
                 guard !selected.isEmpty else { NSSound.beep(); return }
                 for target in selected {
-                    guard let action = closeAction(target), perform(target, action) else {
+                    guard let action = closeAction(target), expanded(center) == false, perform(target, action) else {
                         NSSound.beep()
                         continue
                     }
@@ -149,11 +153,26 @@ enum NotificationActions {
     }
 
     static func visible(in center: AXUIElement) -> [AXUIElement] {
-        guard expanded(center) == false, let list = control("AXNotificationListItems", in: center) else { return [] }
-        return children(list).filter {
-            guard let role = attr($0, "AXSubrole") as? String else { return false }
-            return ["AXNotificationCenterAlert", "AXNotificationCenterBanner"].contains(role)
+        guard expanded(center) == false else { return [] }
+        // macOS 27 can omit AXNotificationListItems on the banner scroll area.
+        // Walk only system dialogs and stop at each banner, before its content.
+        var items: [AXUIElement] = []
+        var seen = Set<AXUIElement>()
+        func visit(_ node: AXUIElement, depth: Int) {
+            guard depth <= 8, seen.insert(node).inserted else { return }
+            if NotificationCommand.isBanner(attr(node, "AXSubrole") as? String) {
+                if attr(node, "AXHidden") as? Bool != true { items.append(node) }
+                return
+            }
+            guard let role = attr(node, "AXRole") as? String,
+                  ["AXGroup", "AXWindow", "AXScrollArea"].contains(role),
+                  attr(node, "AXIdentifier") as? String != "widgets-overlay-view" else { return }
+            for child in children(node) { visit(child, depth: depth + 1) }
         }
+        for window in children(center, "AXWindows") where attr(window, "AXSubrole") as? String == "AXSystemDialog" {
+            visit(window, depth: 0)
+        }
+        return expanded(center) == false ? items : []
     }
 
     static func closeAction(_ item: AXUIElement) -> String? {

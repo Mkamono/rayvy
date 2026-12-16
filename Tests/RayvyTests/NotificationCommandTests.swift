@@ -2,6 +2,14 @@ import XCTest
 @testable import Rayvy
 
 final class NotificationCommandTests: XCTestCase {
+    func testBannerSubrolesWithoutListIdentifier() {
+        XCTAssertTrue(NotificationCommand.isBanner("AXNotificationCenterBanner"))
+        XCTAssertTrue(NotificationCommand.isBanner("AXNotificationCenterAlert"))
+        XCTAssertFalse(NotificationCommand.isBanner("AXNotificationListItems"))
+        XCTAssertFalse(NotificationCommand.isBanner("AXSystemDialog"))
+        XCTAssertFalse(NotificationCommand.isBanner(nil))
+    }
+
     func testPositions() {
         XCTAssertEqual(NotificationCommand.position("通知 2"), 2)
         XCTAssertEqual(NotificationCommand.position("Notification  3"), 3)
