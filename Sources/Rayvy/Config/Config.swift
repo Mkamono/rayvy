@@ -34,7 +34,8 @@ struct ClipboardConfig: Equatable, Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = Self()
         self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? defaults.enabled
-        self.maxItems = try container.decodeIfPresent(Int.self, forKey: .maxItems) ?? defaults.maxItems
+        let limit = try container.decodeIfPresent(Int.self, forKey: .maxItems) ?? defaults.maxItems
+        self.maxItems = limit < 0 ? defaults.maxItems : limit
         self.excludedBundleIDs = try container.decodeIfPresent([String].self, forKey: .excludedBundleIDs) ?? defaults.excludedBundleIDs
         self.hotkey = try container.decodeIfPresent(String.self, forKey: .hotkey) ?? defaults.hotkey
     }

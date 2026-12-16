@@ -50,6 +50,7 @@ final class PaletteViewModel {
     private var directHotkeys: [String: String] = [:]
     /// Called after an action fires to dismiss the palette; passes whether the previously
     /// frontmost app should be reactivated (see `PaletteItem.dismissesToPreviousApp`).
+    var pasteTarget: PasteTarget?
     var onActivate: ((Bool) -> Void)?
     var onArrangeWindow: ((WindowLayout) -> Void)?
 
@@ -486,7 +487,7 @@ final class PaletteViewModel {
                 icon: icon, actions: actions,
                 action: { [weak self] in
                     self?.clipboardHistory.recopy(item)
-                    PasteSimulator.pasteIntoFrontmostApp()
+                    if AccessibilityPermission.ensureTrust() { self?.pasteTarget?.paste() }
                 }
             )
         }

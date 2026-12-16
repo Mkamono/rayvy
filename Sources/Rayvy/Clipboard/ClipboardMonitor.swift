@@ -9,6 +9,8 @@ final class ClipboardMonitor {
     private static let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
     private let history: ClipboardHistory
+    private var activation: NSObjectProtocol?
+    private var previousApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     private var timer: Timer?
     private var lastChangeCount: Int
     var isEnabled: Bool
@@ -23,6 +25,9 @@ final class ClipboardMonitor {
 
     func start() {
         stop()
+        activation = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.pollPasteboard() }
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.pollPasteboard()
         }
@@ -31,21 +36,29 @@ final class ClipboardMonitor {
     }
 
     func stop() {
+        if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
+        activation = nil
         timer?.invalidate()
         timer = nil
     }
 
+    static func allows(previous: String?, current: String?, excluded: Set<String>) -> Bool {
+        guard !excluded.isEmpty else { return true }
+        guard let previous, let current else { return false }
+        return !excluded.contains(previous) && !excluded.contains(current)
+    }
+
     private func pollPasteboard() {
+        let current = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let previous = previousApp
+        previousApp = current
         let pasteboard = NSPasteboard.general
         guard pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
 
         guard isEnabled else { return }
 
-        if let frontmostBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-           excludedBundleIDs.contains(frontmostBundleID) {
-            return
-        }
+        guard Self.allows(previous: previous, current: current, excluded: excludedBundleIDs) else { return }
 
         guard let item = pasteboard.pasteboardItems?.first else { return }
         if item.types.contains(Self.concealedType) || item.types.contains(Self.transientType) {

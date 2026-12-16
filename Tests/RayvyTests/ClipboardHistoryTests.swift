@@ -54,3 +54,22 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(history.items.map(\.text), ["keep"])
     }
 }
+
+extension ClipboardHistoryTests {
+    func testLimitChangeTrimsImmediately() {
+        let history = makeHistory(maxItems: 3)
+        history.add(text: "first")
+        history.add(text: "second")
+        history.maxItems = 1
+        history.flush()
+        XCTAssertEqual(history.items.map(\.text), ["second"])
+        history.maxItems = -1
+        XCTAssertEqual(history.maxItems, 1)
+    }
+
+    func testExcludeBothSidesOfTransition() {
+        XCTAssertFalse(ClipboardMonitor.allows(previous: "private", current: "editor", excluded: ["private"]))
+        XCTAssertFalse(ClipboardMonitor.allows(previous: "editor", current: "private", excluded: ["private"]))
+        XCTAssertTrue(ClipboardMonitor.allows(previous: "editor", current: "editor", excluded: ["private"]))
+    }
+}

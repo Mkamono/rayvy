@@ -128,6 +128,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     private func present(scopedToClipboard: Bool) {
         previouslyActiveApp = NSWorkspace.shared.frontmostApplication
+        viewModel.pasteTarget = previouslyActiveApp.flatMap(PasteTarget.init)
         previousInputSourceID = InputSourceSwitcher.switchToAlphabetInput()
 
         if let screenFrame = NSScreen.main?.visibleFrame {
@@ -158,6 +159,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         if restorePreviousApp {
             previouslyActiveApp?.activate()
         }
+        viewModel.pasteTarget = nil
         previouslyActiveApp = nil
         InputSourceSwitcher.restore(to: previousInputSourceID)
         previousInputSourceID = nil

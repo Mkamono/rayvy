@@ -7,7 +7,12 @@ final class ClipboardHistory {
     var onChange: (() -> Void)?
     private(set) var items: [ClipboardItem] = []
     private let writes = DispatchQueue(label: "dev.rayvy.history", qos: .utility)
-    var maxItems: Int
+    var maxItems: Int {
+        didSet {
+            guard maxItems >= 0 else { maxItems = oldValue; return }
+            if items.count > maxItems { trim(); save() }
+        }
+    }
     private let storageURL: URL
 
     static var defaultStorageURL: URL {
@@ -18,10 +23,10 @@ final class ClipboardHistory {
     }
 
     init(maxItems: Int = 100, storageURL: URL = ClipboardHistory.defaultStorageURL) {
-        self.maxItems = maxItems
+        self.maxItems = maxItems >= 0 ? maxItems : 100
         self.storageURL = storageURL
         self.items = Self.load(from: storageURL)
-        trim()
+        if items.count > self.maxItems { trim(); save() }
     }
 
     func add(text: String) {

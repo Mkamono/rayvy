@@ -39,9 +39,7 @@ enum SystemActions {
     }
 
     static func quit(_ app: NSRunningApplication) {
-        if !app.terminate() {
-            _ = app.forceTerminate()
-        }
+        _ = app.terminate()
     }
 
     static func quitAll() {
