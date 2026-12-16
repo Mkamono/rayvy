@@ -228,6 +228,12 @@ final class PaletteViewModel {
             append(.hotkeys, makeHotkeyItems(), limit: directHotkeys.count)
         } else if let command = customCommands.first(where: { $0.input(for: query) != nil }) {
             sections.append((.commands, [customItem(command)]))
+        } else if let url = Self.webURL(query) {
+            let open = PaletteItem(id: "web.open", section: .commands, title: "Open URL",
+                                   subtitle: "既定のブラウザで開く",
+                                   icon: NSImage(systemSymbolName: "globe", accessibilityDescription: nil),
+                                   dismissesToPreviousApp: false, action: { NSWorkspace.shared.open(url) })
+            sections.append((.commands, [open]))
         } else if let position = NotificationCommand.position(query) {
             sections.append((.commands, [NotificationCommand.numberedItem(position)]))
         } else if let request = brightnessRequest {

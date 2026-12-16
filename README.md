@@ -134,18 +134,19 @@ bundle_id = "com.mitchellh.ghostty"
 Hotkeyの文字列は修飾キー(`cmd`/`command`、`option`/`alt`、`shift`、`control`/`ctrl`)とキーを `+` で
 つなげる(例: `"cmd+shift+t"`)。不正な値にすると、以前の割り当てをそのまま残さず解除する。
 
+通常の検索欄に ⌘V で HTTP/HTTPS の URL を貼り付け、Return を押すと既定のブラウザで開きます。検索欄では ⌘A・⌘C・⌘X も使えます。
+
 ## カスタムコマンド
 
-`~/.config/rayvy/config.toml` に追加すると、保存後に名前で検索できます。次の例では `g Swift 配列` と入力して Return を押すと Vivaldi で Google 検索を開きます。
+`~/.config/rayvy/config.toml` に追加すると、保存後に名前で検索できます。次の例では `g Swift 配列` と入力して Return を押すと 既定のブラウザで Google 検索を開きます。
 
 ```toml
 [[commands]]
 name = "Google Search"
 alias = "g"
 command = "/usr/bin/open"
-args = ["-b", "com.vivaldi.Vivaldi", "https://www.google.com/search?q={urlQuery}"]
-requires = ["/Applications/Vivaldi.app"]
-description = "Vivaldi で検索"
+args = ["https://www.google.com/search?q={urlQuery}"]
+description = "既定のブラウザで検索"
 
 [[commands]]
 name = "Downloads"

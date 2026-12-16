@@ -181,6 +181,17 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             }
 
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            // This accessory app has no Edit menu to dispatch field-editor shortcuts.
+            if modifiers == .command, let editor = self.panel.firstResponder as? NSTextView,
+               editor.isFieldEditor {
+                switch event.charactersIgnoringModifiers?.lowercased() {
+                case "v": editor.pasteAsPlainText(nil); return nil
+                case "a": editor.selectAll(nil); return nil
+                case "c": editor.copy(nil); return nil
+                case "x": editor.cut(nil); return nil
+                default: break
+                }
+            }
             if event.keyCode == 40, modifiers == .command { // ⌘K
                 self.viewModel.toggleActionMenu()
                 return nil
