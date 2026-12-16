@@ -64,6 +64,15 @@ enum HotkeySpec {
         (.control, "control")
     ]
 
+    // Keep familiar spellings for known keys. A virtual key code also round-trips
+    // keypad and layout-specific keys without depending on the input language.
+    private static func key(_ token: String) -> KeyboardShortcuts.Key? {
+        if let known = keysByToken[token] { return known }
+        guard token.hasPrefix("keycode"), let code = UInt16(token.dropFirst("keycode".count)),
+              !(54...63).contains(code) else { return nil } // modifiers only send flagsChanged
+        return KeyboardShortcuts.Key(rawValue: Int(code))
+    }
+
     /// Parses a string like `"option+space"` into a `Shortcut`. Returns `nil` if the string is
     /// malformed or references an unsupported key.
     static func parse(_ spec: String) -> KeyboardShortcuts.Shortcut? {
@@ -72,7 +81,7 @@ enum HotkeySpec {
             .split(separator: "+")
             .map { $0.trimmingCharacters(in: .whitespaces) }
 
-        guard let keyToken = tokens.last, let key = keysByToken[keyToken] else { return nil }
+        guard let keyToken = tokens.last, let key = key(keyToken) else { return nil }
 
         var modifiers: NSEvent.ModifierFlags = []
         for token in tokens.dropLast() {
@@ -93,7 +102,9 @@ enum HotkeySpec {
     }
 
     static func describe(_ shortcut: KeyboardShortcuts.Shortcut) -> String? {
-        guard let key = shortcut.key, let keyToken = tokensByKey[key] else { return nil }
+        guard let key = shortcut.key, let code = UInt16(exactly: key.rawValue),
+              !(54...63).contains(code) else { return nil }
+        let keyToken = tokensByKey[key] ?? "keycode" + String(code)
 
         let modifierTokens = tokensByModifier
             .filter { shortcut.modifiers.contains($0.0) }

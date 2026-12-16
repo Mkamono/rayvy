@@ -16,7 +16,10 @@ final class AutoQuitTests: XCTestCase {
         XCTAssertEqual(AutoQuitDelay.parse("3m"), 180)
         XCTAssertEqual(AutoQuitDelay.parse("1h"), 3600)
         XCTAssertEqual(AutoQuitDelay.parse("24H"), 86400)
-        for invalid in ["", "0", "-1", "1.5", "86401", "3 min extra", "25h", "1441m", "9999999999999999999999h"] {
+        XCTAssertEqual(AutoQuitDelay.parse("25h"), 90000)
+        XCTAssertEqual(AutoQuitDelay.parse("1441m"), 86460)
+        XCTAssertNil(AutoQuitDelay.parse(String(Int.max) + "h"))
+        for invalid in ["", "0", "-1", "1.5", "3 min extra", "9999999999999999999999h"] {
             XCTAssertNil(AutoQuitDelay.parse(invalid))
         }
         XCTAssertFalse(AutoQuit.canConfigure("com.apple.finder"))
@@ -97,7 +100,7 @@ final class AutoQuitTests: XCTestCase {
         XCTAssertEqual(model.selectedItem?.shortcut, "3 min")
         model.activateSelected()
         XCTAssertEqual(model.selectedID, "delay.180")
-        model.setQuery("25h")
+        model.setQuery("-1h")
         XCTAssertFalse(model.hasResults)
         model.activateSelected()
         XCTAssertEqual(saves, 0)

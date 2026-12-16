@@ -57,11 +57,6 @@ final class AppUsage {
             let rank = (exact ? 1 : 0, local?[app.id]?.at(now) ?? 0, prefix ? 1 : 0, overall?[app.id]?.at(now) ?? 0)
             return (app, rank)
         }.sorted { $0.1 > $1.1 }
-        var remaining: [PaletteSection: Int] = [.applications: 10, .commands: 5]
-        return ranked.compactMap { item, _ in
-            guard remaining[item.section, default: 0] > 0 else { return nil }
-            remaining[item.section, default: 0] -= 1
-            return item
-        }
+        return ranked.map { $0.0 }
     }
 }

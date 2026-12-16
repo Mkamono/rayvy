@@ -45,14 +45,16 @@ final class AppUsageTests: XCTestCase {
     }
 
     @MainActor
-    func testRanksBeforeLimitingAndDecays() {
+    func testRankingRetainsMatchesAndDecays() {
         let usage = AppUsage(url: url)
         defer { usage.flush(); try? FileManager.default.removeItem(at: url) }
         let apps = (0...11).map { app("Item \($0)") }
         for _ in 0..<3 { usage.record(bundleID: "Item 11", now: now) }
         let later = now.addingTimeInterval(60 * 86400)
         let first = usage.results(apps, query: "", now: now)
-        XCTAssertEqual(first.count, 10)
+        XCTAssertEqual(first.count, apps.count)
+        let commands = (0..<8).map { PaletteItem(id: String($0), section: .commands, title: "Item", subtitle: nil, action: {}) }
+        XCTAssertEqual(usage.results(apps, commands: commands, query: "item").count, 20)
         XCTAssertEqual(first.first?.title, "Item 11")
         usage.record(bundleID: "Item 3", now: later)
         XCTAssertEqual(usage.results(apps, query: "", now: later).first?.title, "Item 3")

@@ -231,6 +231,8 @@ final class PaletteViewModelTests: XCTestCase {
         XCTAssertEqual(model.sections.first { $0.0 == .applications }?.1.count, min(10, apps.apps.count))
         XCTAssertEqual(model.sections.first { $0.0 == .commands }?.1.count, 5)
         XCTAssertEqual(model.sections.first { $0.0 == .clipboard }?.1.count, 5)
+        model.setQuery("item ")
+        XCTAssertEqual(model.sections.first { $0.0 == .clipboard }?.1.count, 12)
         model.setQuery("needle")
         XCTAssertTrue(model.selectedItem?.title.hasSuffix("Needle") == true)
         model.reset(scopedToClipboard: true)

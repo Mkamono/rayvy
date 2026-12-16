@@ -21,6 +21,13 @@ final class HotkeySpecTests: XCTestCase {
         XCTAssertEqual(shortcut?.modifiers, [.option])
     }
 
+    func testUnlistedKeysRoundTrip() throws {
+        let enter = KeyboardShortcuts.Shortcut(.keypadEnter, modifiers: [.option])
+        XCTAssertEqual(HotkeySpec.parse(try XCTUnwrap(HotkeySpec.describe(enter))), enter)
+        XCTAssertNil(HotkeySpec.parse("cmd+keycode55"))
+        XCTAssertNil(HotkeySpec.parse("cmd+keycode65536"))
+    }
+
     func testRejectsUnknownKey() {
         XCTAssertNil(HotkeySpec.parse("option+notakey"))
     }

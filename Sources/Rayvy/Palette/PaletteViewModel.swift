@@ -264,7 +264,7 @@ final class PaletteViewModel {
         } else {
             if query.isEmpty {
                 let apps = AppUsage.shared.results(appItems, query: query)
-                if !apps.isEmpty { sections.append((.applications, apps)) }
+                append(.applications, apps, limit: 10)
                 append(.commands, commandItems, limit: 5)
             } else {
                 let results = AppUsage.shared.results(appItems, commands: commandItems + customCommands.map(customItem), query: query)
@@ -278,7 +278,7 @@ final class PaletteViewModel {
                     append(.settings, settingsItems, limit: settingsItems.count)
                 }
             }
-            append(.clipboard, clipboardItems, limit: 5)
+            append(.clipboard, clipboardItems, limit: query.isEmpty ? 5 : clipboardItems.count)
         }
         flatItems = sections.flatMap { $0.1 }
         selectedIndex = id.flatMap { id in flatItems.firstIndex { $0.id == id } }

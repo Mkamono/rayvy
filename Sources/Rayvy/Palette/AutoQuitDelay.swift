@@ -1,7 +1,7 @@
 import Foundation
 
 enum AutoQuitDelay {
-    static let validSeconds = 1...86_400
+    static let validSeconds = 1...
     static let presets = [30, 60, 180, 300, 600, 1800]
 
     static func label(_ seconds: Int?) -> String {
@@ -22,7 +22,7 @@ enum AutoQuitDelay {
         case "h", "hr": factor = 3600
         default: return nil
         }
-        let seconds = number * factor
-        return validSeconds.contains(seconds) ? seconds : nil
+        let (seconds, overflow) = number.multipliedReportingOverflow(by: factor)
+        return overflow ? nil : seconds
     }
 }

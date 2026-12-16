@@ -290,7 +290,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             }
             if !model.hasResults && model.inAutoQuit {
                 if model.scopedSection == .delay {
-                    rows.append(.empty("Enter a duration from 1s to 24h", "Examples: 90s, 3m, 1h · Bare numbers mean seconds."))
+                    rows.append(.empty("Enter a positive duration", "Examples: 90s, 3m, 1h · Bare numbers mean seconds."))
                 } else {
                     rows.append(.empty(model.query.isEmpty ? "No Auto Quit rules" : "No matching apps",
                                        "Select an app in Rayvy and press ⌘K → Auto Quit…"))
