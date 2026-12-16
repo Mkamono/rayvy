@@ -31,14 +31,22 @@ final class SettingsPageTests: XCTestCase {
         guard let app = apps.apps.first else { return XCTFail("Missing apps") }
         let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let model = PaletteViewModel(appIndex: apps, clipboardHistory: history, onQuitRayvy: {})
-        model.reset()
+        @MainActor func selectApp() {
+            model.reset()
+            model.setQuery(app.name)
+            guard let index = model.sections.flatMap({ $0.1 }).firstIndex(where: { $0.id == "app." + app.id }) else {
+                return XCTFail("Expected app in search results")
+            }
+            model.select(index)
+        }
+        selectApp()
         model.updateHotkeys(["app." + app.id: "option+t", "window.fill": "option+up"])
         XCTAssertEqual(model.selectedItem?.shortcut, HotkeySpec.display("option+t"))
         model.setQuery("Fill Screen")
         XCTAssertEqual(model.selectedItem?.shortcut, "⌥↑")
         model.updateHotkeys([:])
         XCTAssertNil(model.selectedItem?.shortcut)
-        model.reset()
+        selectApp()
         XCTAssertNil(model.selectedItem?.shortcut)
     }
 }

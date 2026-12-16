@@ -218,7 +218,15 @@ final class PaletteViewModelTests: XCTestCase {
         guard let app = apps.apps.first else { return XCTFail("No system applications") }
         let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let model = PaletteViewModel(appIndex: apps, clipboardHistory: history, onQuitRayvy: {})
-        model.reset()
+        @MainActor func selectApp() {
+            model.reset()
+            model.setQuery(app.name)
+            guard let index = model.sections.flatMap({ $0.1 }).firstIndex(where: { $0.id == "app." + app.id }) else {
+                return XCTFail("Expected app in search results")
+            }
+            model.select(index)
+        }
+        selectApp()
         let icon = model.selectedItem?.loadIcon?()
         XCTAssertNotNil(icon)
         XCTAssertFalse(model.selectedItem?.actions.contains { $0.id == "removeHotkey" } == true)
@@ -230,12 +238,12 @@ final class PaletteViewModelTests: XCTestCase {
         if AutoQuit.canConfigure(app.id) {
             XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "autoQuit" }?.title, "Auto Quit (3 min)…")
         }
-        model.reset()
+        selectApp()
         XCTAssertTrue(model.selectedItem?.loadIcon?() === icon)
         XCTAssertTrue(model.selectedItem?.actions.contains { $0.title.hasPrefix("Change Hotkey") } == true)
         XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "removeHotkey" }?.title, "Remove Hotkey")
         model.updateHotkeys([:])
-        model.reset()
+        selectApp()
         XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "assignHotkey" }?.title, "Assign Hotkey…")
     }
 

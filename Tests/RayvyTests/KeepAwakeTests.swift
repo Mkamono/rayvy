@@ -12,7 +12,7 @@ final class KeepAwakeTests: XCTestCase {
         XCTAssertNil(controller.statusItem)
         try controller.toggle()
         XCTAssertNotNil(controller.statusItem?.button?.image)
-        XCTAssertEqual(controller.statusItem?.menu?.items.first?.title, "Stop Keeping Awake")
+        XCTAssertNil(controller.statusItem?.menu)
         XCTAssertTrue(controller.isActive)
         let item = controller.item()
         XCTAssertEqual(item.title, "Stop Keeping Awake")
@@ -25,8 +25,8 @@ final class KeepAwakeTests: XCTestCase {
 
         try controller.toggle()
         await Task.yield()
-        let menu = try XCTUnwrap(controller.statusItem?.menu)
-        menu.performActionForItem(at: 0)
+        let button = try XCTUnwrap(controller.statusItem?.button)
+        button.performClick(nil)
         XCTAssertFalse(controller.isActive)
         XCTAssertNil(controller.statusItem)
     }
