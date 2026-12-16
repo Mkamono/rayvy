@@ -223,10 +223,16 @@ final class PaletteViewModel {
         } else if let request = brightnessRequest {
             sections.append((.commands, [brightnessItem(request)]))
         } else {
-            let apps = AppUsage.shared.results(appItems, query: query)
-            if !apps.isEmpty { sections.append((.applications, apps)) }
-            append(.commands, commandItems, limit: 5)
-            if !query.isEmpty {
+            if query.isEmpty {
+                let apps = AppUsage.shared.results(appItems, query: query)
+                if !apps.isEmpty { sections.append((.applications, apps)) }
+                append(.commands, commandItems, limit: 5)
+            } else {
+                let results = AppUsage.shared.results(appItems, commands: commandItems, query: query)
+                if let first = results.first {
+                    let mixed = results.contains { $0.section != first.section }
+                    sections.append((mixed ? .results : first.section, results))
+                }
                 if ["settings", "system settings"].contains(query.lowercased()) {
                     sections.append((.settings, settingsItems))
                 } else {
@@ -520,6 +526,9 @@ final class PaletteViewModel {
         }
         if inAutoQuit { item.action(); return }
         let scope = scopedSection
+        if item.section == .commands && commandItems.contains(where: { $0.id == item.id }) {
+            AppUsage.shared.record(id: item.id, query: query)
+        }
         item.action()
         guard scopedSection == scope, !isActionMenuOpen else { return }
         onActivate?(item.dismissesToPreviousApp)

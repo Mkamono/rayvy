@@ -1,6 +1,6 @@
 import Foundation
 
-/// Only successful Rayvy opens contribute. The empty key stores overall usage.
+/// Successful app opens and palette command selections contribute. The empty key stores overall usage.
 @MainActor
 final class AppUsage {
     static let shared = AppUsage(url: URL.applicationSupportDirectory
@@ -27,7 +27,10 @@ final class AppUsage {
     }
 
     func record(bundleID: String, query: String = "", now: Date = Date()) {
-        let id = "app." + bundleID
+        record(id: "app." + bundleID, query: query, now: now)
+    }
+
+    func record(id: String, query: String, now: Date = Date()) {
         for key in query.isEmpty ? [""] : ["", query.lowercased()] {
             let previous = scores[key]?[id]?.at(now) ?? 0
             scores[key, default: [:]][id] = Score(value: previous + 1, updated: now)
@@ -45,13 +48,20 @@ final class AppUsage {
     func flush() { writes.sync {} }
 
     /// AppIndex supplies name order. Stable sorting preserves it for equal scores.
-    func results(_ apps: [PaletteItem], query: String, now: Date = Date()) -> [PaletteItem] {
+    func results(_ apps: [PaletteItem], commands: [PaletteItem] = [], query: String, now: Date = Date()) -> [PaletteItem] {
         let local = query.isEmpty ? nil : scores[query.lowercased()]
         let overall = scores[""]
-        return PaletteSearch.filter(apps, query: query).map { app in
+        let ranked = PaletteSearch.filter(apps + commands, query: query).map { app in
             let exact = !query.isEmpty && app.title.caseInsensitiveCompare(query) == .orderedSame
-            let rank = (exact ? 1 : 0, local?[app.id]?.at(now) ?? 0, overall?[app.id]?.at(now) ?? 0)
+            let prefix = !query.isEmpty && app.title.lowercased().hasPrefix(query.lowercased())
+            let rank = (exact ? 1 : 0, local?[app.id]?.at(now) ?? 0, prefix ? 1 : 0, overall?[app.id]?.at(now) ?? 0)
             return (app, rank)
-        }.sorted { $0.1 > $1.1 }.prefix(10).map { $0.0 }
+        }.sorted { $0.1 > $1.1 }
+        var remaining: [PaletteSection: Int] = [.applications: 10, .commands: 5]
+        return ranked.compactMap { item, _ in
+            guard remaining[item.section, default: 0] > 0 else { return nil }
+            remaining[item.section, default: 0] -= 1
+            return item
+        }
     }
 }

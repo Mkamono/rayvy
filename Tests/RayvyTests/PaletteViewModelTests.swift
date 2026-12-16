@@ -98,7 +98,7 @@ final class PaletteViewModelTests: XCTestCase {
         let model = PaletteViewModel(appIndex: index, clipboardHistory: history, onQuitRayvy: {})
         model.reset()
         model.setQuery("finder")
-        let apps = model.sections.first { $0.0 == .applications }?.1 ?? []
+        let apps = model.sections.flatMap { $0.1 }.filter { $0.section == .applications }
         XCTAssertEqual(apps.filter { $0.id == "app.com.apple.finder" }.count, 1)
     }
 

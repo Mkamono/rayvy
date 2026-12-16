@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 
 enum PaletteSection: String, CaseIterable {
+    case results = "Applications & Commands"
     case alerts = "Alerts"
     case applications = "Applications"
     case commands = "Commands"

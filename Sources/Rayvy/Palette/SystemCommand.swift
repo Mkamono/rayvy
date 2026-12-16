@@ -24,7 +24,7 @@ enum SystemCommand {
             PaletteItem(
                 id: "system.lockScreen", section: .commands, title: "Lock Screen", subtitle: nil,
                 icon: NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil),
-                searchTerms: "画面ロック ロック画面", dismissesToPreviousApp: false,
+                searchTerms: "画面ロック ロック画面 スクリーンロック screen lock", dismissesToPreviousApp: false,
                 action: SystemActions.lockScreen
             ),
             PaletteItem(
@@ -38,6 +38,7 @@ enum SystemCommand {
                 title: "Restart",
                 subtitle: nil,
                 icon: NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil),
+                searchTerms: "再起動 リスタート",
                 action: SystemActions.restart
             ),
             PaletteItem(

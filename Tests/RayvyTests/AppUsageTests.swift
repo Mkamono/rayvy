@@ -28,6 +28,23 @@ final class AppUsageTests: XCTestCase {
     }
 
     @MainActor
+    func testMixedRanking() {
+        let usage = AppUsage(url: url)
+        defer { usage.flush(); try? FileManager.default.removeItem(at: url) }
+        let lock = PaletteItem(id: "system.lockScreen", section: .commands, title: "Lock Screen", subtitle: nil, action: {})
+        let apps = [app("Clock"), app("Locksmith")]
+        func first(_ query: String) -> String? {
+            usage.results(apps, commands: [lock], query: query, now: now).first?.title
+        }
+        XCTAssertEqual(first("loc"), "Locksmith")
+        usage.record(id: lock.id, query: "loc", now: now)
+        XCTAssertEqual(first("LOC"), "Lock Screen")
+        XCTAssertEqual(first("lock"), "Lock Screen")
+        usage.record(bundleID: "Clock", query: "lock", now: now)
+        XCTAssertEqual(first("lock"), "Clock")
+    }
+
+    @MainActor
     func testRanksBeforeLimitingAndDecays() {
         let usage = AppUsage(url: url)
         defer { usage.flush(); try? FileManager.default.removeItem(at: url) }
