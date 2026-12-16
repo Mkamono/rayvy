@@ -19,7 +19,15 @@ final class PaletteViewModel {
     var selectedID: String? { selectedItem?.id }
     enum Update { case rows, selection, icons }
     var onUpdate: ((Update) -> Void)?
-    private var savedSearch: (query: String, selection: String?)?
+    private struct SavedPage {
+        let section: PaletteSection?
+        let query: String
+        let selection: String?
+        let editor: DelayEditor?
+        let actions: String?
+        let actionIndex: Int
+    }
+    private var savedPage: SavedPage?
     private var previousQuery = ""
     private(set) var scopedSection: PaletteSection?
     private var actionQuery: String?
@@ -85,7 +93,7 @@ final class PaletteViewModel {
     /// Each opening starts a new selection. Pass `scopedToClipboard: true`
     /// for the Clipboard History hotkey, which opens straight into a clipboard-only view.
     func reset(scopedToClipboard: Bool = false) {
-        savedSearch = nil
+        savedPage = nil
         brightness = nil
         brightnessFailed = false
         applyingBrightness = false
@@ -102,13 +110,20 @@ final class PaletteViewModel {
     }
 
     func switchScope(toClipboard: Bool) {
-        let current = (query, selectedID)
-        let prior = savedSearch
+        let current = SavedPage(section: scopedSection, query: query, selection: selectedID,
+                                editor: editor, actions: actionQuery, actionIndex: actionMenuSelectedIndex)
+        let prior = savedPage
         reset(scopedToClipboard: toClipboard)
-        savedSearch = current
-        if let prior {
-            setQuery(prior.query)
-            recomputeItems(keeping: prior.selection)
+        savedPage = current
+        guard let prior else { return }
+        scopedSection = prior.section
+        editor = prior.editor
+        setQuery(prior.query)
+        recomputeItems(keeping: prior.selection)
+        if let actions = prior.actions, selectedID == prior.selection, selectedItem?.actions.isEmpty == false {
+            actionQuery = actions
+            actionMenuSelectedIndex = max(0, min(prior.actionIndex, filteredActions.count - 1))
+            onUpdate?(.rows)
         }
     }
 

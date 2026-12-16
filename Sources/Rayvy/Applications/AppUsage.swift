@@ -51,7 +51,11 @@ final class AppUsage {
     func results(_ apps: [PaletteItem], commands: [PaletteItem] = [], query: String, now: Date = Date()) -> [PaletteItem] {
         let local = query.isEmpty ? nil : scores[query.lowercased()]
         let overall = scores[""]
-        let ranked = PaletteSearch.filter(apps + commands, query: query).map { app in
+        // A bare Return must not restart the Mac or close all applications.
+        let explicitOnly: Set<String> = ["system.restart", "system.shutdown", "system.quitAll"]
+        let candidates = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? commands.filter { !explicitOnly.contains($0.id) } : commands
+        let ranked = PaletteSearch.filter(apps + candidates, query: query).map { app in
             let exact = !query.isEmpty && app.title.caseInsensitiveCompare(query) == .orderedSame
             let prefix = !query.isEmpty && app.title.lowercased().hasPrefix(query.lowercased())
             let rank = (exact ? 1 : 0, local?[app.id]?.at(now) ?? 0, prefix ? 1 : 0, overall?[app.id]?.at(now) ?? 0)

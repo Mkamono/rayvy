@@ -139,6 +139,36 @@ final class PaletteViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testRestoreNestedPagesAfterClipboard() {
+        let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
+        model.reset()
+        model.editDelay(id: "example", name: "Example")
+        model.setQuery("90s")
+        model.switchScope(toClipboard: true)
+        model.setQuery("clipboard query")
+        model.switchScope(toClipboard: false)
+        XCTAssertEqual(model.scopedSection, .delay)
+        XCTAssertEqual(model.selectedID, "delay.90")
+        XCTAssertEqual(model.autoQuitHeading, "Auto Quit · Example")
+        model.reset()
+        model.setQuery("manage hot keys")
+        model.activateSelected()
+        model.setQuery("launcher")
+        model.toggleActionMenu()
+        model.setQuery("hotkey")
+        model.switchScope(toClipboard: true)
+        model.switchScope(toClipboard: false)
+        XCTAssertEqual(model.searchText, "hotkey")
+        XCTAssertEqual(model.selectedID, "hotkey.palette")
+        model.goBack()
+        XCTAssertEqual(model.scopedSection, .hotkeys)
+        XCTAssertEqual(model.query, "launcher")
+        model.goBack()
+        XCTAssertEqual(model.query, "manage hot keys")
+    }
+
+    @MainActor
     func testManageHotkeysNavigationAndLockSearch() {
         let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})

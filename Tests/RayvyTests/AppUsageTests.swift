@@ -58,6 +58,20 @@ final class AppUsageTests: XCTestCase {
     }
 
     @MainActor
+    func testDisruptiveCommandsRequireSearchRegardlessOfUsage() {
+        let usage = AppUsage(url: url)
+        defer { usage.flush(); try? FileManager.default.removeItem(at: url) }
+        let commands = ["system.restart", "system.shutdown", "system.quitAll", "system.lockScreen"].map {
+            PaletteItem(id: $0, section: .commands, title: "Test " + $0, subtitle: nil, action: {})
+        }
+        for item in commands { usage.record(id: item.id, query: "test", now: now) }
+        for query in ["", " "] {
+            XCTAssertEqual(usage.results([], commands: commands, query: query, now: now).map { $0.id }, ["system.lockScreen"])
+        }
+        XCTAssertEqual(usage.results([], commands: commands, query: "test", now: now).count, 4)
+    }
+
+    @MainActor
     func testRankingRetainsMatchesAndDecays() {
         let usage = AppUsage(url: url)
         defer { usage.flush(); try? FileManager.default.removeItem(at: url) }
