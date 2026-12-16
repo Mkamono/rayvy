@@ -138,7 +138,9 @@ Hotkeyの文字列は修飾キー(`cmd`/`command`、`option`/`alt`、`shift`、`
 
 ## カスタムコマンド
 
-`~/.config/rayvy/config.toml` に追加すると、保存後に名前で検索できます。次の例では `g Swift 配列` と入力して Return を押すと 既定のブラウザで Google 検索を開きます。
+通常は `~/.config/rayvy/config.toml` に追加します。個人用と仕事用でコマンドを分ける場合は、最初のセクションより前に `local_commands = true` と書き、`[[commands]]` を同じディレクトリの `commands.toml` に移します。この場合、コマンドは `commands.toml` だけから読み込みます。ファイルがない端末ではカスタムコマンドは空になり、URL を開く機能やホットキーはそのまま使えます。変更は保存時に反映されます。
+
+次の例では `g Swift 配列` と入力して Return を押すと、既定のブラウザで Google 検索を開きます。
 
 ```toml
 [[commands]]

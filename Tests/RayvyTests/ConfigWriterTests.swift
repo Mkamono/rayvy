@@ -17,6 +17,31 @@ final class ConfigWriterTests: XCTestCase {
         super.tearDown()
     }
 
+    func testProfileCommandsStaySeparateFromSharedHotkeys() throws {
+        let dir = tempFileURL!
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let main = dir.appendingPathComponent("config.toml")
+        let commands = dir.appendingPathComponent("commands.toml")
+        let inline = "[[commands]]\nname='Inline'\ncommand='/usr/bin/true'"
+        try inline.write(to: main, atomically: true, encoding: .utf8)
+        XCTAssertEqual(ConfigLoader.load(from: main)?.commands.first?.name, "Inline")
+        try ("local_commands = true\n" + inline).write(to: main, atomically: true, encoding: .utf8)
+        XCTAssertEqual(ConfigLoader.load(from: main)?.commands, [])
+        for name in ["Private", "Work"] {
+            let text = "[[commands]]\nname='\(name)'\ncommand='/usr/bin/open'"
+            try text.write(to: commands, atomically: true, encoding: .utf8)
+            try ConfigWriter.setDirectHotkey(key: "option+s", bundleID: "org.test", fileURL: main)
+            let loaded = try XCTUnwrap(ConfigLoader.load(from: main))
+            XCTAssertEqual(loaded.commands.map(\.name), [name])
+            XCTAssertEqual(loaded.hotkeys.first?.key, "option+s")
+            XCTAssertEqual(try String(contentsOf: commands, encoding: .utf8), text)
+        }
+        try "[".write(to: commands, atomically: true, encoding: .utf8)
+        XCTAssertNil(ConfigLoader.load(from: main))
+        try FileManager.default.removeItem(at: commands)
+        XCTAssertEqual(ConfigLoader.load(from: main)?.commands, [])
+    }
+
     func testLocalRulesStaySeparateFromSharedHotkeys() throws {
         let dir = tempFileURL!
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

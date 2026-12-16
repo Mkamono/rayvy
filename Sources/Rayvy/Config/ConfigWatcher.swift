@@ -1,6 +1,6 @@
 import Foundation
 
-/// Watches the main config and optional local rules for changes and notifies a callback with the reloaded
+/// Watches the main config, optional local commands and auto-quit rules for changes and notifies a callback with the reloaded
 /// config. Watches the file itself (so in-place saves, which don't touch the containing
 /// directory's entries, are seen), and on a rename/delete event — which most editors do on save,
 /// replacing the file's inode rather than writing into it — re-opens a fresh descriptor on the
@@ -40,6 +40,7 @@ final class ConfigWatcher {
 
     private func openSources() {
         openSource(ConfigLoader.configFileURL)
+        openSource(ConfigLoader.commandsURL(for: ConfigLoader.configFileURL))
         openSource(ConfigLoader.localRulesURL(for: ConfigLoader.configFileURL))
     }
 
