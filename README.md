@@ -4,6 +4,8 @@
 
 macOS向けの軽量ランチャー。`⌥Space` → Command Palette → アプリ / Clipboard History / システム操作。
 
+<img src="docs/preview.png" width="608" alt="Rayvyで「設定」を検索し、Wi-FiやBluetoothなどの設定ページを選ぶ画面">
+
 ## 概要
 
 Rayvyは常駐型(Dockなし・メニューバーはKeep Awake中のみ)の小さなmacOSアプリで、次の1本のフローだけを軸にしている。
