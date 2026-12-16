@@ -134,6 +134,30 @@ bundle_id = "com.mitchellh.ghostty"
 Hotkeyの文字列は修飾キー(`cmd`/`command`、`option`/`alt`、`shift`、`control`/`ctrl`)とキーを `+` で
 つなげる(例: `"cmd+shift+t"`)。不正な値にすると、以前の割り当てをそのまま残さず解除する。
 
+## カスタムコマンド
+
+`~/.config/rayvy/config.toml` に追加すると、保存後に名前で検索できます。次の例では `g Swift 配列` と入力して Return を押すと Vivaldi で Google 検索を開きます。
+
+```toml
+[[commands]]
+name = "Google Search"
+alias = "g"
+command = "/usr/bin/open"
+args = ["-b", "com.vivaldi.Vivaldi", "https://www.google.com/search?q={urlQuery}"]
+requires = ["/Applications/Vivaldi.app"]
+description = "Vivaldi で検索"
+
+[[commands]]
+name = "Downloads"
+command = "/usr/bin/open"
+args = ["Downloads"]
+```
+
+- `alias` を付けると「短縮名 + 空白 + 本文」で実行します。名前から選んだ場合は本文の入力に進みます。空の本文では実行しません。短縮名なしなら Return ですぐ実行します。
+- `command` には実行ファイルの絶対パス、`~/` からのパス、または PATH 上の名前を指定します。ホームディレクトリで起動し、本文は標準入力に UTF-8 で渡します。シェルによる展開は行いません。`args` 内の `{urlQuery}` は URL エンコードした本文に置き換えます。
+- 実行ファイルや `requires` に指定したアプリのパス・コマンドが見つからない項目は設定読込時に除外します。自分で信頼できるコマンドだけを登録してください。
+- 実行中はメニューバーに名前を表示します。終了コードが 0 のときだけ利用回数を加算し、本文は Rayvy の順位付け用ファイルに保存しません。出力の表示は実行先で行ってください。
+
 ## 外部モニターの明るさ
 
 Apple Silicon MacにDDC/CI対応の外部モニターを1台接続して使用します。

@@ -98,6 +98,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     func updateConfig(_ config: Config, labels: [String: String]) {
         viewModel.playbackProtection = config.playbackProtection
         viewModel.autoQuit = config.autoQuit
+        viewModel.customCommands = CustomCommand.available(config.commands)
         viewModel.updateDirectHotkeys(config.hotkeys, labels: labels)
     }
 
@@ -185,6 +186,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                 return nil
             }
 
+            if (self.panel.firstResponder as? NSTextView)?.hasMarkedText() == true { return event }
             guard modifiers.isEmpty else { return event }
 
             switch event.keyCode {

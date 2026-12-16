@@ -194,6 +194,14 @@ final class PaletteViewModel {
                            brightnessLevel: level, action: { BrightnessController.shared.submit(request) })
     }
 
+    var customCommands: [CustomCommand] = []
+
+    private func customItem(_ command: CustomCommand) -> PaletteItem {
+        PaletteItem(id: command.id, section: .commands, title: command.name, subtitle: command.description,
+                    icon: NSImage(systemSymbolName: "terminal", accessibilityDescription: nil),
+                    searchTerms: command.alias, shortcut: command.alias, dismissesToPreviousApp: false, action: {})
+    }
+
     private var appItems: [PaletteItem] = []
     private var commandItems: [PaletteItem] = []
     private var clipboardItems: [PaletteItem] = []
@@ -218,6 +226,8 @@ final class PaletteViewModel {
             append(.clipboard, clipboardItems, limit: clipboardItems.count)
         } else if scopedSection == .hotkeys {
             append(.hotkeys, makeHotkeyItems(), limit: directHotkeys.count)
+        } else if let command = customCommands.first(where: { $0.input(for: query) != nil }) {
+            sections.append((.commands, [customItem(command)]))
         } else if let position = NotificationCommand.position(query) {
             sections.append((.commands, [NotificationCommand.numberedItem(position)]))
         } else if let request = brightnessRequest {
@@ -228,7 +238,7 @@ final class PaletteViewModel {
                 if !apps.isEmpty { sections.append((.applications, apps)) }
                 append(.commands, commandItems, limit: 5)
             } else {
-                let results = AppUsage.shared.results(appItems, commands: commandItems, query: query)
+                let results = AppUsage.shared.results(appItems, commands: commandItems + customCommands.map(customItem), query: query)
                 if let first = results.first {
                     let mixed = results.contains { $0.section != first.section }
                     sections.append((mixed ? .results : first.section, results))
@@ -515,6 +525,16 @@ final class PaletteViewModel {
 
     func activateSelected() {
         guard let item = selectedItem else { return }
+        if let command = customCommands.first(where: { $0.id == item.id }) {
+            let input = command.input(for: query) ?? ""
+            if let alias = command.alias, input.isEmpty {
+                setQuery(alias + " ")
+                return
+            }
+            dismiss()
+            command.run(input)
+            return
+        }
         if item.id == "system.brightness", let request = brightnessRequest {
             if request == .read && brightness != nil { dismiss(); return }
             guard !applyingBrightness else { return }

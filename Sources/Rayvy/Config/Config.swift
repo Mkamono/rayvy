@@ -54,6 +54,7 @@ struct HotkeyEntry: Equatable, Decodable {
 struct Config: Equatable, Decodable {
     var launcher: LauncherConfig = LauncherConfig()
     var clipboard: ClipboardConfig = ClipboardConfig()
+    var commands: [CustomCommand] = []
     var hotkeys: [HotkeyEntry] = []
     var brightnessShortcuts: [String: String] = [:]
     var playbackProtection: [String: Bool] = [:]
@@ -64,6 +65,7 @@ struct Config: Equatable, Decodable {
     enum CodingKeys: String, CodingKey {
         case launcher
         case clipboard
+        case commands
         case hotkeys
         case brightnessShortcuts = "brightness_shortcuts"
         case playbackProtection = "auto_quit_playback"
@@ -78,6 +80,7 @@ struct Config: Equatable, Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.launcher = try container.decodeIfPresent(LauncherConfig.self, forKey: .launcher) ?? LauncherConfig()
         self.clipboard = try container.decodeIfPresent(ClipboardConfig.self, forKey: .clipboard) ?? ClipboardConfig()
+        self.commands = try container.decodeIfPresent([CustomCommand].self, forKey: .commands) ?? []
         self.hotkeys = try container.decodeIfPresent([HotkeyEntry].self, forKey: .hotkeys) ?? []
         self.brightnessShortcuts = try container.decodeIfPresent([String: String].self, forKey: .brightnessShortcuts) ?? [:]
         self.playbackProtection = try container.decodeIfPresent([String: Bool].self, forKey: .playbackProtection) ?? [:]
