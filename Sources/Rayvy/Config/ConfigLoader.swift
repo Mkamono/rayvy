@@ -31,41 +31,7 @@ enum ConfigLoader {
         load(from: configFileURL)
     }
 
-    static func localRulesURL(for file: URL) -> URL {
-        file.deletingLastPathComponent().appendingPathComponent("auto-quit.toml")
-    }
-
-    static func commandsURL(for file: URL) -> URL {
-        file.deletingLastPathComponent().appendingPathComponent("commands.toml")
-    }
-
     static func load(from fileURL: URL) -> Config? {
-        guard var config = decode(fileURL) else { return nil }
-        if config.localCommands {
-            let file = commandsURL(for: fileURL)
-            if FileManager.default.fileExists(atPath: file.path) {
-                guard let local = decode(file) else { return nil }
-                config.commands = local.commands
-            } else {
-                config.commands = []
-            }
-        }
-        if config.localAutoQuit {
-            let file = localRulesURL(for: fileURL)
-            let rules: Config
-            if FileManager.default.fileExists(atPath: file.path) {
-                guard let local = decode(file) else { return nil }
-                rules = local
-            } else {
-                rules = .default
-            }
-            config.autoQuit = rules.autoQuit
-            config.playbackProtection = rules.playbackProtection
-        }
-        return config
-    }
-
-    private static func decode(_ fileURL: URL) -> Config? {
         guard let contents = try? String(contentsOf: fileURL, encoding: .utf8) else {
             FileHandle.standardError.write(Data("[Rayvy] config: failed to read \(fileURL.path)\n".utf8))
             return nil

@@ -17,53 +17,30 @@ final class ConfigWriterTests: XCTestCase {
         super.tearDown()
     }
 
-    func testProfileCommandsStaySeparateFromSharedHotkeys() throws {
-        let dir = tempFileURL!
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let main = dir.appendingPathComponent("config.toml")
-        let commands = dir.appendingPathComponent("commands.toml")
-        let inline = "[[commands]]\nname='Inline'\ncommand='/usr/bin/true'"
-        try inline.write(to: main, atomically: true, encoding: .utf8)
-        XCTAssertEqual(ConfigLoader.load(from: main)?.commands.first?.name, "Inline")
-        try ("local_commands = true\n" + inline).write(to: main, atomically: true, encoding: .utf8)
-        XCTAssertEqual(ConfigLoader.load(from: main)?.commands, [])
-        for name in ["Private", "Work"] {
-            let text = "[[commands]]\nname='\(name)'\ncommand='/usr/bin/open'"
-            try text.write(to: commands, atomically: true, encoding: .utf8)
-            try ConfigWriter.setDirectHotkey(key: "option+s", bundleID: "org.test", fileURL: main)
-            let loaded = try XCTUnwrap(ConfigLoader.load(from: main))
-            XCTAssertEqual(loaded.commands.map(\.name), [name])
-            XCTAssertEqual(loaded.hotkeys.first?.key, "option+s")
-            XCTAssertEqual(try String(contentsOf: commands, encoding: .utf8), text)
-        }
-        try "[".write(to: commands, atomically: true, encoding: .utf8)
-        XCTAssertNil(ConfigLoader.load(from: main))
-        try FileManager.default.removeItem(at: commands)
-        XCTAssertEqual(ConfigLoader.load(from: main)?.commands, [])
-    }
-
-    func testLocalRulesStaySeparateFromSharedHotkeys() throws {
-        let dir = tempFileURL!
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let main = dir.appendingPathComponent("config.toml")
-        let local = dir.appendingPathComponent("auto-quit.toml")
-        let original = "local_auto_quit = true\n[clipboard]\nmax_items = 42"
-        try original.write(to: main, atomically: true, encoding: .utf8)
-        XCTAssertEqual(ConfigLoader.load(from: main)?.autoQuit, [:])
-        try ConfigWriter.setAutoQuit(seconds: 90, bundleID: "org.test", protectPlayback: true, fileURL: main)
-        XCTAssertEqual(try String(contentsOf: main, encoding: .utf8), original)
-        let bytes = try Data(contentsOf: local)
-        try ConfigWriter.setDirectHotkey(key: "option+s", bundleID: "org.test", fileURL: main)
-        XCTAssertEqual(try Data(contentsOf: local), bytes)
-        let loaded = try XCTUnwrap(ConfigLoader.load(from: main))
-        XCTAssertEqual(loaded.autoQuit, ["org.test": 90])
-        XCTAssertEqual(loaded.playbackProtection, ["org.test": true])
-        XCTAssertEqual(loaded.clipboard.maxItems, 42)
-        XCTAssertEqual(loaded.hotkeys.first?.key, "option+s")
-        try ConfigWriter.setAutoQuit(seconds: nil, bundleID: "org.test", fileURL: main)
-        XCTAssertEqual(ConfigLoader.load(from: main)?.autoQuit, [:])
-        try "[".write(to: local, atomically: true, encoding: .utf8)
-        XCTAssertNil(ConfigLoader.load(from: main))
+    func testEditsKeepCommandsAndOtherSettingsInOneFile() throws {
+        let file = tempFileURL!
+        try """
+        [clipboard]
+        max_items = 42
+        [[commands]]
+        name = "Search"
+        alias = "g"
+        command = "/usr/bin/open"
+        args = ["https://example.org/?q={urlQuery}"]
+        """.write(to: file, atomically: true, encoding: .utf8)
+        let original = try XCTUnwrap(ConfigLoader.load(from: file))
+        XCTAssertEqual(original.commands.first?.alias, "g")
+        try ConfigWriter.setAutoQuit(seconds: 90, bundleID: "org.test", protectPlayback: true, fileURL: file)
+        try ConfigWriter.setDirectHotkey(key: "option+s", bundleID: "org.test", fileURL: file)
+        let edited = try XCTUnwrap(ConfigLoader.load(from: file))
+        XCTAssertEqual(edited.autoQuit, ["org.test": 90])
+        XCTAssertEqual(edited.playbackProtection, ["org.test": true])
+        XCTAssertEqual(edited.hotkeys.first?.key, "option+s")
+        XCTAssertEqual(edited.commands, original.commands)
+        XCTAssertEqual(edited.clipboard.maxItems, 42)
+        try ConfigWriter.setAutoQuit(seconds: nil, bundleID: "org.test", fileURL: file)
+        try ConfigWriter.setDirectHotkey(key: nil, bundleID: "org.test", fileURL: file)
+        XCTAssertEqual(ConfigLoader.load(from: file), original)
     }
 
     func testAddsNewHotkeyEntryPreservingRestOfFile() throws {

@@ -54,24 +54,20 @@ struct HotkeyEntry: Equatable, Decodable {
 struct Config: Equatable, Decodable {
     var launcher: LauncherConfig = LauncherConfig()
     var clipboard: ClipboardConfig = ClipboardConfig()
-    var localCommands = false
     var commands: [CustomCommand] = []
     var hotkeys: [HotkeyEntry] = []
     var brightnessShortcuts: [String: String] = [:]
     var playbackProtection: [String: Bool] = [:]
-    var localAutoQuit = false
     var autoQuit: [String: Int] = [:]
     var windowShortcuts: [String: String] = [:]
 
     enum CodingKeys: String, CodingKey {
         case launcher
         case clipboard
-        case localCommands = "local_commands"
         case commands
         case hotkeys
         case brightnessShortcuts = "brightness_shortcuts"
         case playbackProtection = "auto_quit_playback"
-        case localAutoQuit = "local_auto_quit"
         case autoQuit = "auto_quit"
         case windowShortcuts = "window_shortcuts"
     }
@@ -82,12 +78,10 @@ struct Config: Equatable, Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.launcher = try container.decodeIfPresent(LauncherConfig.self, forKey: .launcher) ?? LauncherConfig()
         self.clipboard = try container.decodeIfPresent(ClipboardConfig.self, forKey: .clipboard) ?? ClipboardConfig()
-        self.localCommands = try container.decodeIfPresent(Bool.self, forKey: .localCommands) ?? false
         self.commands = try container.decodeIfPresent([CustomCommand].self, forKey: .commands) ?? []
         self.hotkeys = try container.decodeIfPresent([HotkeyEntry].self, forKey: .hotkeys) ?? []
         self.brightnessShortcuts = try container.decodeIfPresent([String: String].self, forKey: .brightnessShortcuts) ?? [:]
         self.playbackProtection = try container.decodeIfPresent([String: Bool].self, forKey: .playbackProtection) ?? [:]
-        self.localAutoQuit = try container.decodeIfPresent(Bool.self, forKey: .localAutoQuit) ?? false
         self.autoQuit = try container.decodeIfPresent([String: Int].self, forKey: .autoQuit) ?? [:]
         self.windowShortcuts = try container.decodeIfPresent([String: String].self, forKey: .windowShortcuts) ?? [:]
     }

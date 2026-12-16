@@ -39,8 +39,15 @@ Rayvy.appはad-hoc署名(notarizeなし)のため、初回起動時にGatekeeper
 Rayvy自身にはログイン時自動起動の仕組みは無い。必要なら `mise.example.toml` の
 `[bootstrap.macos.launchd.agents.rayvy]` を有効にすると、mise側でLaunchAgentとして登録できる。
 
-同様に `[dotfiles]` の `"~/.config/rayvy/config.toml" = { mode = "track" }` を有効にすると、
-`config.toml` の変更履歴を `mise dot` (`mise dot save`/`mise dot history`など) で追跡できる。
+Rayvy が読み書きする設定は `~/.config/rayvy/config.toml` の1ファイルです。個人用と仕事用を分ける場合は、mise 側でこのファイルをプロファイル別に追跡します。
+
+```toml
+[dotfiles."~/.config/rayvy/config.toml"]
+mode = "track"
+variants = [{ profile = "private" }, { profile = "work" }]
+```
+
+旧版で設定を分割していた場合は、更新前に `auto-quit.toml` と `commands.toml` の設定を `config.toml` に移し、`local_auto_quit` と `local_commands` を削除してください。
 
 ## ローカルビルド
 
@@ -91,12 +98,6 @@ macOS 27 の日本語・英語の通知センターを対象としています�
 `~/.config/rayvy/config.toml` の `[auto_quit]` に `"com.example.App" = 180` のように秒数を、
 `[auto_quit_playback]` に同じアプリIDで `true` または `false` を保存します。
 
-自動終了を端末別にする場合は、両方のセクションを `~/.config/rayvy/auto-quit.toml` に移し、
-`config.toml` の最初のセクションより前に `local_auto_quit = true` を指定します。
-このとき自動終了と再生保護はローカルファイルだけを読み書きします。ファイルがない Mac では自動終了は未設定です。
-`config.toml` は共通で同期し、`auto-quit.toml` は必要なプロファイルだけで追跡できます。
-v0.16.0 の `auto-quit.local.toml` を使っている場合は `auto-quit.toml` に改名してください。
-
 ### アプリの表示順
 
 検索中はアプリとコマンドをまとめ、名前の完全一致、同じ検索語での選択スコア、名前の前方一致、全体の利用スコアの順に優先します。アプリは最大10件、コマンドは最大5件です。通常のコマンドを選ぶと、検索語とコマンドIDをアプリと同じファイルに集計します。
@@ -138,7 +139,7 @@ Hotkeyの文字列は修飾キー(`cmd`/`command`、`option`/`alt`、`shift`、`
 
 ## カスタムコマンド
 
-通常は `~/.config/rayvy/config.toml` に追加します。個人用と仕事用でコマンドを分ける場合は、最初のセクションより前に `local_commands = true` と書き、`[[commands]]` を同じディレクトリの `commands.toml` に移します。この場合、コマンドは `commands.toml` だけから読み込みます。ファイルがない端末ではカスタムコマンドは空になり、URL を開く機能やホットキーはそのまま使えます。変更は保存時に反映されます。
+`~/.config/rayvy/config.toml` に `[[commands]]` を追加します。変更は保存時に反映されます。
 
 次の例では `g Swift 配列` と入力して Return を押すと、既定のブラウザで Google 検索を開きます。
 

@@ -34,12 +34,7 @@ enum ConfigWriter {
     }
 
     static func setAutoQuit(seconds: Int?, bundleID: String, protectPlayback: Bool? = nil, fileURL: URL = ConfigLoader.configFileURL) throws {
-        guard let main = try read(fileURL, create: seconds != nil) else { return }
-        let flag = main["local_auto_quit"]
-        guard flag == nil || flag?.bool != nil else { throw WriteError.parseFailed }
-        let local = flag?.bool == true
-        let target = local ? ConfigLoader.localRulesURL(for: fileURL) : fileURL
-        guard let table = local ? try read(target, create: seconds != nil, template: "") : main else { return }
+        guard let table = try read(fileURL, create: seconds != nil) else { return }
         if table["auto_quit"] == nil {
             guard seconds != nil else { return }
             table["auto_quit"] = TOMLTable()
@@ -56,16 +51,16 @@ enum ConfigWriter {
             rules.remove(at: bundleID)
             table["auto_quit_playback"]?.table?.remove(at: bundleID)
         }
-        try save(table, to: target)
+        try save(table, to: fileURL)
     }
 
-    private static func read(_ fileURL: URL, create: Bool, template: String = ConfigDefaults.template) throws -> TOMLTable? {
+    private static func read(_ fileURL: URL, create: Bool) throws -> TOMLTable? {
         let contents: String
         do {
             contents = try String(contentsOf: fileURL, encoding: .utf8)
         } catch CocoaError.fileReadNoSuchFile {
             guard create else { return nil }
-            contents = template
+            contents = ConfigDefaults.template
         }
 
         do {
