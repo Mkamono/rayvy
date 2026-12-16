@@ -3,12 +3,9 @@ import KeyboardShortcuts
 
 @MainActor
 final class PaletteViewModel {
-    /// State for the "Assign Hotkey…" screen (opened from an app's ⌘K action menu). Holds the
-    /// bundle ID being assigned, its current key spec (if any) for display, and a transient
-    /// validation error shown after an unusable key press.
     struct HotkeyCaptureState {
-        let bundleID: String
-        let appName: String
+        let id: String
+        let name: String
         var currentKey: String?
         var errorMessage: String?
     }
@@ -30,7 +27,9 @@ final class PaletteViewModel {
         return term.isEmpty ? item.actions : item.actions.filter { $0.title.localizedCaseInsensitiveContains(term) }
     }
     private(set) var actionMenuSelectedIndex = 0
-    private(set) var hotkeyCapture: HotkeyCaptureState?
+    private(set) var hotkeyCapture: HotkeyCaptureState? {
+        didSet { KeyboardShortcuts.isEnabled = hotkeyCapture == nil }
+    }
     private var alerts: [PaletteItem] = []
     var canPaste: Bool { alerts.isEmpty }
 
@@ -41,11 +40,8 @@ final class PaletteViewModel {
     private let appIndex: AppIndex
     private let clipboardHistory: ClipboardHistory
     private let onQuitRayvy: () -> Void
-    /// bundle ID -> configured Direct Hotkey spec, kept in sync with `Config.hotkeys` by
-    /// `PaletteWindowController.updateConfig(_:)` so "Assign Hotkey…" can show the current binding.
     private let settingsItems = SettingsPage.pages.map { $0.item() }
-    private var shortcutLabels: [String: String] = [:]
-    var clipboardShortcut: String? { shortcutLabels["clipboard"] }
+    var clipboardShortcut: String? { directHotkeys["clipboardHistory"].map(HotkeySpec.display) }
     var autoQuit: [String: Int] = [:]
     private var directHotkeys: [String: String] = [:]
     /// Called after an action fires to dismiss the palette; passes whether the previously
@@ -91,8 +87,7 @@ final class PaletteViewModel {
         query = ""
         alerts = PermissionAlert.makeItems()
         if let index = commandItems.firstIndex(where: { $0.id == KeepAwake.commandID }) {
-            commandItems[index] = KeepAwake.shared.item()
-            commandItems[index].shortcut = shortcutLabels[KeepAwake.commandID]
+            commandItems[index] = withHotkey(KeepAwake.shared.item())
         }
         actionQuery = nil
         hotkeyCapture = nil
@@ -126,11 +121,8 @@ final class PaletteViewModel {
         }
     }
 
-    /// Keeps the "Assign Hotkey…" action's displayed current binding in sync with `Config`.
-    /// Called by `PaletteWindowController.updateConfig(_:)` on load and every hot-reload.
-    func updateDirectHotkeys(_ entries: [HotkeyEntry], labels: [String: String] = [:]) {
-        shortcutLabels = labels
-        directHotkeys = Dictionary(entries.map { ($0.bundleID, $0.key) }, uniquingKeysWith: { _, latest in latest })
+    func updateHotkeys(_ bindings: [String: String]) {
+        directHotkeys = bindings
         refreshApplications()
         if showsSearch && !isActionMenuOpen { recomputeItems(keeping: selectedID) }
     }
@@ -154,9 +146,36 @@ final class PaletteViewModel {
             icon: NSImage(systemSymbolName: "timer", accessibilityDescription: nil),
             searchTerms: "autoquit 自動終了", action: { [weak self] in self?.manageAutoQuit() }
         ))
-        for index in commandItems.indices {
-            commandItems[index].shortcut = shortcutLabels[commandItems[index].id]
+        commandItems = commandItems.map(withHotkey)
+    }
+
+    private func withHotkey(_ item: PaletteItem) -> PaletteItem {
+        guard !item.id.hasPrefix("system.quit.") else { return item }
+        var result = item
+        result.shortcut = directHotkeys[item.id].map(HotkeySpec.display) ?? item.shortcut
+        result.actions += hotkeyActions(id: item.id, name: item.title)
+        return result
+    }
+
+    func commandActions(showPalette: @escaping () -> Void) -> [String: () -> Void] {
+        var actions: [String: () -> Void] = [:]
+        for item in commandItems where !item.id.hasPrefix("system.quit.") && !item.id.hasPrefix("window.") {
+            actions[item.id] = {
+                if item.id == "system.manageHotkeys" || item.id == "system.manageAutoQuit" { showPalette() }
+                item.action()
+            }
         }
+        for command in customCommands {
+            actions[command.id] = { [weak self] in
+                if let alias = command.alias {
+                    showPalette()
+                    self?.setQuery(alias + " ")
+                } else {
+                    command.run("")
+                }
+            }
+        }
+        return actions
     }
 
     private var brightnessRequest: MonitorBrightness.Request? {
@@ -187,19 +206,21 @@ final class PaletteViewModel {
                 (brightness == nil ? "Reading display…" : "←  →   Adjust by 5%    ·    brightness 80")
             level = brightness
         }
-        let keys = ["brightness.down", "brightness.up"].compactMap { shortcutLabels[$0] }
+        let directions = [("brightness.down", "Brightness Down"), ("brightness.up", "Brightness Up")]
+        let keys = directions.compactMap { directHotkeys[$0.0].map(HotkeySpec.display) }
+        let actions = directions.flatMap { hotkeyActions(id: $0.0, name: $0.1, prefix: $0.1 + " · ") }
         return PaletteItem(id: "system.brightness", section: .commands, title: title, subtitle: hint,
                            icon: NSImage(systemSymbolName: "sun.max", accessibilityDescription: nil),
                            shortcut: request == .read && !keys.isEmpty ? keys.joined(separator: "   ") : nil,
-                           brightnessLevel: level, action: { BrightnessController.shared.submit(request) })
+                           brightnessLevel: level, actions: actions, action: { BrightnessController.shared.submit(request) })
     }
 
     var customCommands: [CustomCommand] = []
 
     private func customItem(_ command: CustomCommand) -> PaletteItem {
-        PaletteItem(id: command.id, section: .commands, title: command.name, subtitle: command.description,
+        withHotkey(PaletteItem(id: command.id, section: .commands, title: command.name, subtitle: command.description,
                     icon: NSImage(systemSymbolName: "terminal", accessibilityDescription: nil),
-                    searchTerms: command.alias, shortcut: command.alias, dismissesToPreviousApp: false, action: {})
+                    searchTerms: command.alias, shortcut: command.alias, dismissesToPreviousApp: false, action: {}))
     }
 
     private var appItems: [PaletteItem] = []
@@ -280,7 +301,7 @@ final class PaletteViewModel {
                 pasteboard.clearContents()
                 pasteboard.setString(app.id, forType: .string)
             })
-            actions += hotkeyActions(bundleID: app.id, name: app.name)
+            actions += hotkeyActions(id: "app." + app.id, name: app.name)
             if AutoQuit.canConfigure(app.id) {
                 let delay = autoQuit[app.id]
                 let title = "Auto Quit (\(AutoQuitDelay.label(delay)))…"
@@ -295,7 +316,7 @@ final class PaletteViewModel {
                 title: app.name,
                 subtitle: nil,
                 searchTerms: app.searchTerms,
-                shortcut: directHotkeys[app.id].flatMap(HotkeySpec.parse)?.description,
+                shortcut: directHotkeys["app." + app.id].flatMap(HotkeySpec.parse)?.description,
                 loadIcon: { app.icon },
                 actions: actions,
                 action: { [weak self] in AppLauncher.launch(app, query: self?.query ?? "") }
@@ -447,30 +468,35 @@ final class PaletteViewModel {
 
     private func makeHotkeyItems() -> [PaletteItem] {
         let apps = Dictionary(appIndex.apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return directHotkeys.map { bundleID, key in
-            let app = apps[bundleID]
-            let name = app?.name ?? bundleID
+        let commands = commandItems + customCommands.map(customItem)
+        let brightness = ["brightness.up": "Brightness Up", "brightness.down": "Brightness Down"]
+        return directHotkeys.compactMap { id, key -> PaletteItem? in
+            guard id != "palette", id != "clipboardHistory" else { return nil }
+            let bundle = id.hasPrefix("app.") ? String(id.dropFirst(4)) : nil
+            let app = bundle.flatMap { apps[$0] }
+            let command = commands.first { $0.id == id }
+            let name = app?.name ?? bundle ?? command?.title ?? brightness[id] ?? id
             let label = HotkeySpec.display(key)
             return PaletteItem(
-                id: "hotkey.\(bundleID)", section: .hotkeys, title: name,
-                subtitle: app == nil ? nil : bundleID, searchTerms: "\(key) \(label)", shortcut: label,
-                loadIcon: { app?.icon }, actions: hotkeyActions(bundleID: bundleID, name: name),
+                id: "hotkey." + id, section: .hotkeys, title: name,
+                subtitle: app == nil ? nil : bundle, icon: command?.icon, searchTerms: "\(key) \(label)", shortcut: label,
+                loadIcon: { app?.icon }, actions: hotkeyActions(id: id, name: name),
                 action: { [weak self] in self?.toggleActionMenu() }
             )
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    private func hotkeyActions(bundleID: String, name: String) -> [PaletteAction] {
+    private func hotkeyActions(id: String, name: String, prefix: String = "") -> [PaletteAction] {
         var actions: [PaletteAction] = []
-        let hotkeyActionTitle = directHotkeys[bundleID].map { "Change Hotkey (\(HotkeySpec.display($0)))…" } ?? "Assign Hotkey…"
-        actions.append(PaletteAction(id: "assignHotkey", title: hotkeyActionTitle) { [weak self] in
-            self?.beginHotkeyCapture(bundleID: bundleID, appName: name)
+        let hotkeyActionTitle = directHotkeys[id].map { "Change Hotkey (\(HotkeySpec.display($0)))…" } ?? "Assign Hotkey…"
+        actions.append(PaletteAction(id: "assignHotkey", title: prefix + hotkeyActionTitle) { [weak self] in
+            self?.beginHotkeyCapture(id: id, name: name)
         })
 
-        if directHotkeys[bundleID] != nil {
-            actions.append(PaletteAction(id: "removeHotkey", title: "Remove Hotkey") { [weak self] in
+        if directHotkeys[id] != nil {
+            actions.append(PaletteAction(id: "removeHotkey", title: prefix + "Remove Hotkey") { [weak self] in
                 do {
-                    try self?.saveDirectHotkey(nil, bundleID: bundleID)
+                    try self?.saveDirectHotkey(nil, id: id)
                 } catch {
                     let alert = NSAlert()
                     alert.messageText = "Could not remove hotkey"
@@ -565,7 +591,7 @@ final class PaletteViewModel {
     }
 
     /// Opens (or closes, if already open) the ⌘K action menu for the selected item. No-ops for
-    /// items with no secondary actions (currently: system commands).
+    /// items with no secondary actions.
     func toggleActionMenu() {
         guard let item = selectedItem, !item.actions.isEmpty else { return }
         actionQuery = isActionMenuOpen ? nil : ""
@@ -601,9 +627,9 @@ final class PaletteViewModel {
     /// Opens the "Assign Hotkey…" screen in place of the results list, replacing the ⌘K action
     /// menu. `PaletteWindowController`'s key monitor routes the next key event to
     /// `handleHotkeyCapture(event:)` instead of normal palette navigation while this is non-nil.
-    func beginHotkeyCapture(bundleID: String, appName: String) {
+    func beginHotkeyCapture(id: String, name: String) {
         actionQuery = nil
-        hotkeyCapture = HotkeyCaptureState(bundleID: bundleID, appName: appName, currentKey: directHotkeys[bundleID], errorMessage: nil)
+        hotkeyCapture = HotkeyCaptureState(id: id, name: name, currentKey: directHotkeys[id], errorMessage: nil)
         onUpdate?(.rows)
     }
 
@@ -612,7 +638,7 @@ final class PaletteViewModel {
         onUpdate?(.rows)
     }
 
-    /// Validates the pressed key combo and, if usable, writes it to `config.toml` as `bundleID`'s
+    /// Validates the pressed key combo and, if usable, writes it to `config.toml` as `id`'s
     /// Direct Hotkey. An unusable combo (no modifier, or a key `HotkeySpec` doesn't recognize)
     /// shows an inline error and keeps capturing rather than closing the screen.
     func handleHotkeyCapture(event: NSEvent) {
@@ -634,8 +660,15 @@ final class PaletteViewModel {
             return
         }
 
+        if directHotkeys.contains(where: { $0.key != capture.id && HotkeySpec.parse($0.value) == shortcut }) {
+            capture.errorMessage = "Already assigned in Rayvy. Choose another key."
+            hotkeyCapture = capture
+            onUpdate?(.rows)
+            return
+        }
+
         do {
-            try saveDirectHotkey(spec, bundleID: capture.bundleID)
+            try saveDirectHotkey(spec, id: capture.id)
         } catch {
             capture.errorMessage = "Failed to save config.toml"
             hotkeyCapture = capture
@@ -643,9 +676,9 @@ final class PaletteViewModel {
         }
     }
 
-    private func saveDirectHotkey(_ key: String?, bundleID: String) throws {
-        try ConfigWriter.setDirectHotkey(key: key, bundleID: bundleID)
-        directHotkeys[bundleID] = key
+    private func saveDirectHotkey(_ key: String?, id: String) throws {
+        try ConfigWriter.setHotkey(key, id: id)
+        directHotkeys[id] = key
         refreshApplications()
         hotkeyCapture = nil
         recomputeItems(keeping: selectedID)

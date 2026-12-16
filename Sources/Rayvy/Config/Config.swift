@@ -56,6 +56,7 @@ struct Config: Equatable, Decodable {
     var clipboard: ClipboardConfig = ClipboardConfig()
     var commands: [CustomCommand] = []
     var hotkeys: [HotkeyEntry] = []
+    var commandShortcuts: [String: String] = [:]
     var brightnessShortcuts: [String: String] = [:]
     var playbackProtection: [String: Bool] = [:]
     var autoQuit: [String: Int] = [:]
@@ -66,6 +67,7 @@ struct Config: Equatable, Decodable {
         case clipboard
         case commands
         case hotkeys
+        case commandShortcuts = "command_shortcuts"
         case brightnessShortcuts = "brightness_shortcuts"
         case playbackProtection = "auto_quit_playback"
         case autoQuit = "auto_quit"
@@ -80,6 +82,7 @@ struct Config: Equatable, Decodable {
         self.clipboard = try container.decodeIfPresent(ClipboardConfig.self, forKey: .clipboard) ?? ClipboardConfig()
         self.commands = try container.decodeIfPresent([CustomCommand].self, forKey: .commands) ?? []
         self.hotkeys = try container.decodeIfPresent([HotkeyEntry].self, forKey: .hotkeys) ?? []
+        self.commandShortcuts = try container.decodeIfPresent([String: String].self, forKey: .commandShortcuts) ?? [:]
         self.brightnessShortcuts = try container.decodeIfPresent([String: String].self, forKey: .brightnessShortcuts) ?? [:]
         self.playbackProtection = try container.decodeIfPresent([String: Bool].self, forKey: .playbackProtection) ?? [:]
         self.autoQuit = try container.decodeIfPresent([String: Int].self, forKey: .autoQuit) ?? [:]
@@ -88,6 +91,7 @@ struct Config: Equatable, Decodable {
 
     func hasSameHotkeys(as other: Config) -> Bool {
         launcher.hotkey == other.launcher.hotkey && clipboard.hotkey == other.clipboard.hotkey &&
+        commands == other.commands && commandShortcuts == other.commandShortcuts &&
         hotkeys == other.hotkeys && windowShortcuts == other.windowShortcuts &&
         brightnessShortcuts == other.brightnessShortcuts
     }

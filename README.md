@@ -62,7 +62,7 @@ Chrome・Brave・Vivaldi などからインストールした Web アプリ（PW
 `* Apps.localized` または `* Apps` フォルダ内も自動検出します。アプリ名とブラウザが登録した名前で検索でき、
 Return で起動、⌘K でショートカットや自動終了を設定できます。ブラウザ内のブックマークは対象外です。
 
-⌘Kのヒントが出ている項目(アプリ、Clipboard Historyの各項目)は `⌘K` でアクションメニューを開ける(Quit、
+⌘Kのヒントが出ている項目(アプリ、コマンド、Clipboard Historyの各項目)は `⌘K` でアクションメニューを開ける(Quit、
 Reveal in Finder、Copy Bundle ID、Assign Hotkey…など)。
 ⌘K の後に文字を入力するとアクション名を大文字・小文字を区別せず部分一致で絞り込めます。↑↓で選んで Return で実行、Esc または ⌘K で元の検索語と選択位置に戻ります。
 
@@ -203,15 +203,21 @@ macOSの非公開IOKit APIを利用するため、OSの変更により動作し�
 すべてのウィンドウが最小化されている場合は、アプリが最前面でもウィンドウを1つだけ復元します（アクセシビリティ権限が必要です）。
 表示中のウィンドウがあれば、バックグラウンドのアプリは前面に出し、最前面のアプリは隠します。
 
-設定方法は2通り:
+アプリやコマンドを検索して選び、`⌘K` → **Assign Hotkey…** → 使いたいキーの組み合わせを押します。設定済みなら **Change Hotkey…** で変更、**Remove Hotkey** で解除できます。Rayvy 内で使用中のキーは先に解除してください。
 
-- **アプリ内から**: Command Paletteでアプリを選択し `⌘K` → 「Assign Hotkey…」(既に設定済みなら
-  「Change Hotkey…」)を選び、割り当てたいキーを押す。
-  割り当てを解除するには、対象アプリを選択し `⌘K` → 「Remove Hotkey」を実行します。
-- **手動で**: `config.toml` に `[[hotkeys]]` エントリを自分で追加する。bundle IDはアプリの `⌘K` →
-  「Copy Bundle ID」で取得できる。
+- Lock Screen や Restart などはキーを押すとそのまま実行します。再起動やシステム終了には誤って押しにくい組み合わせを選んでください。
+- 入力が必要なカスタムコマンドは、`g ` などのエイリアスを入力済みの状態でパレットを開きます。続けて検索語や指示を書き、Return で実行します。
+- ウィンドウ操作は各コマンド、輝度の上下は Brightness の `⌘K` から変更できます。
 
-**Manage Hotkeys** でアプリに割り当てたキーを一覧表示。アプリ名、bundle ID、キーで検索し、Return または ⌘K で変更・解除できます。Esc で元の検索に戻ります。
+**Manage Hotkeys** では、アプリ名、コマンド名、bundle ID、キーで割り当てを検索し、Return または ⌘K で変更・解除できます。Esc で元の検索に戻ります。
+
+手動で編集する場合、アプリは `[[hotkeys]]` に bundle ID（アプリの ⌘K → Copy Bundle ID）とキーを指定します。コマンドは次のように指定します。
+
+```toml
+[command_shortcuts]
+"system.lockScreen" = "control+option+l"
+"custom.g" = "control+option+g"
+```
 
 ## Clipboard History
 

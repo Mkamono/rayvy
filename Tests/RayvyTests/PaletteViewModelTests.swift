@@ -4,6 +4,31 @@ import XCTest
 
 final class PaletteViewModelTests: XCTestCase {
     @MainActor
+    func testCommandCaptureAndInputHotkey() throws {
+        let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
+        model.customCommands = [CustomCommand(name: "Google Search", command: "/usr/bin/open", alias: "g")]
+        model.reset()
+        model.setQuery("Lock Screen")
+        XCTAssertEqual(model.selectedItem?.actions.first?.title, "Assign Hotkey…")
+        model.toggleActionMenu()
+        model.activateActionMenuSelection()
+        XCTAssertEqual(model.hotkeyCapture?.id, "system.lockScreen")
+        model.cancelHotkeyCapture()
+        model.updateHotkeys(["system.lockScreen": "ctrl+option+l"])
+        XCTAssertEqual(model.selectedItem?.actions.last?.title, "Remove Hotkey")
+        let actions = model.commandActions { model.reset() }
+        for id in ["system.lockScreen", "system.sleep", "system.keepAwake", "system.shutdown", "system.restart"] {
+            XCTAssertNotNil(actions[id])
+        }
+        try XCTUnwrap(actions["system.manageHotkeys"])()
+        XCTAssertEqual(model.selectedItem?.title, "Lock Screen")
+        try XCTUnwrap(actions["custom.g"])()
+        XCTAssertEqual(model.query, "g ")
+        XCTAssertEqual(model.selectedID, "custom.g")
+    }
+
+    @MainActor
     func testActionSearchKeepsParentAndRunsOnlyVisibleAction() {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let history = ClipboardHistory(storageURL: url)
@@ -78,8 +103,7 @@ final class PaletteViewModelTests: XCTestCase {
         model.activateSelected()
         XCTAssertEqual(model.scopedSection, .hotkeys)
         XCTAssertFalse(model.hasResults)
-        model.updateDirectHotkeys([HotkeyEntry(key: "option+t", bundleID: "missing.app"),
-                                   HotkeyEntry(key: "cmd+b", bundleID: "com.apple.finder")])
+        model.updateHotkeys(["app.missing.app": "option+t", "app.com.apple.finder": "cmd+b"])
         XCTAssertEqual(model.sections.last?.1.count, 2)
         model.setQuery("option+t")
         XCTAssertEqual(model.selectedItem?.title, "missing.app")
@@ -87,7 +111,7 @@ final class PaletteViewModelTests: XCTestCase {
         model.activateSelected()
         XCTAssertTrue(model.isActionMenuOpen)
         model.activateActionMenuSelection()
-        XCTAssertEqual(model.hotkeyCapture?.bundleID, "missing.app")
+        XCTAssertEqual(model.hotkeyCapture?.id, "app.missing.app")
         model.cancelHotkeyCapture()
         model.leaveHotkeys()
         XCTAssertEqual(model.query, "manage hot keys")
@@ -154,7 +178,7 @@ final class PaletteViewModelTests: XCTestCase {
             XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "autoQuit" }?.title, "Auto Quit (Off)…")
             model.autoQuit = [app.id: 180]
         }
-        model.updateDirectHotkeys([HotkeyEntry(key: "option+t", bundleID: app.id)])
+        model.updateHotkeys(["app." + app.id: "option+t"])
         if AutoQuit.canConfigure(app.id) {
             XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "autoQuit" }?.title, "Auto Quit (3 min)…")
         }
@@ -162,7 +186,7 @@ final class PaletteViewModelTests: XCTestCase {
         XCTAssertTrue(model.selectedItem?.loadIcon?() === icon)
         XCTAssertTrue(model.selectedItem?.actions.contains { $0.title.hasPrefix("Change Hotkey") } == true)
         XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "removeHotkey" }?.title, "Remove Hotkey")
-        model.updateDirectHotkeys([])
+        model.updateHotkeys([:])
         model.reset()
         XCTAssertEqual(model.selectedItem?.actions.first { $0.id == "assignHotkey" }?.title, "Assign Hotkey…")
     }

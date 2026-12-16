@@ -93,13 +93,18 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         hide(restorePreviousApp: false)
     }
 
-    /// Forwards `Config.hotkeys` to the view model so "Assign Hotkey…" can show the current
-    /// binding. Called on initial load and every hot-reload — see `AppDelegate`.
-    func updateConfig(_ config: Config, labels: [String: String]) {
+    func commandActions(_ commands: [CustomCommand]) -> [String: () -> Void] {
+        viewModel.customCommands = CustomCommand.available(commands)
+        return viewModel.commandActions { [weak self] in
+            guard let self else { return }
+            if self.isVisible { self.viewModel.reset() } else { self.show() }
+        }
+    }
+
+    func updateConfig(_ config: Config, bindings: [String: String]) {
         viewModel.playbackProtection = config.playbackProtection
         viewModel.autoQuit = config.autoQuit
-        viewModel.customCommands = CustomCommand.available(config.commands)
-        viewModel.updateDirectHotkeys(config.hotkeys, labels: labels)
+        viewModel.updateHotkeys(bindings)
     }
 
     func toggle() {
@@ -156,6 +161,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         defer { isHiding = false }
 
         removeKeyEventMonitor()
+        if viewModel.hotkeyCapture != nil { viewModel.cancelHotkeyCapture() }
         panel.orderOut(nil)
         if restorePreviousApp {
             previouslyActiveApp?.activate()

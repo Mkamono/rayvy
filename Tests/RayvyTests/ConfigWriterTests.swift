@@ -17,6 +17,26 @@ final class ConfigWriterTests: XCTestCase {
         super.tearDown()
     }
 
+    func testCommandHotkeysRoundTripAndDisableDefaults() throws {
+        let file = tempFileURL!
+        try ConfigWriter.setHotkey("ctrl+option+l", id: "system.lockScreen", fileURL: file)
+        let first = try XCTUnwrap(ConfigLoader.load(from: file))
+        XCTAssertEqual(first.commandShortcuts["system.lockScreen"], "ctrl+option+l")
+        try ConfigWriter.setHotkey("ctrl+option+r", id: "system.lockScreen", fileURL: file)
+        let changed = try XCTUnwrap(ConfigLoader.load(from: file))
+        XCTAssertFalse(first.hasSameHotkeys(as: changed))
+        XCTAssertEqual(changed.commandShortcuts["system.lockScreen"], "ctrl+option+r")
+        try ConfigWriter.setHotkey("ctrl+option+g", id: "custom.g", fileURL: file)
+        try ConfigWriter.setHotkey(nil, id: "system.lockScreen", fileURL: file)
+        try ConfigWriter.setHotkey(nil, id: "window.fill", fileURL: file)
+        try ConfigWriter.setHotkey(nil, id: "brightness.up", fileURL: file)
+        let result = try XCTUnwrap(ConfigLoader.load(from: file))
+        XCTAssertEqual(result.commandShortcuts, ["custom.g": "ctrl+option+g"])
+        XCTAssertEqual(result.windowShortcuts["fill"], "")
+        XCTAssertEqual(result.brightnessShortcuts["up"], "")
+        XCTAssertEqual(result.hotkeys, first.hotkeys)
+    }
+
     func testEditsKeepCommandsAndOtherSettingsInOneFile() throws {
         let file = tempFileURL!
         try """

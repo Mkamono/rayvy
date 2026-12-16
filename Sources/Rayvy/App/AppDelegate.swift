@@ -31,13 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = paletteWindowController
 
         clipboardMonitor.start()
-        hotkeyManager.register(
-            config: config,
-            onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
-            onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() }
-        )
-        autoQuit.update(config.autoQuit, playback: config.playbackProtection)
-        paletteWindowController.updateConfig(config, labels: hotkeyManager.shortcutLabels)
+        applyConfig(config, initial: true)
 
         let watcher = ConfigWatcher { [weak self] newConfig in
             self?.applyConfig(newConfig)
@@ -55,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configWatcher?.stop()
     }
 
-    private func applyConfig(_ newConfig: Config) {
+    private func applyConfig(_ newConfig: Config, initial: Bool = false) {
         let refreshKeys = !newConfig.hasSameHotkeys(as: config)
         config = newConfig
 
@@ -63,14 +57,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clipboardMonitor.isEnabled = newConfig.clipboard.enabled
         clipboardMonitor.excludedBundleIDs = Set(newConfig.clipboard.excludedBundleIDs)
 
-        if refreshKeys {
+        if initial || refreshKeys {
+            let commands = paletteWindowController.commandActions(newConfig.commands)
             hotkeyManager.register(
                 config: newConfig,
                 onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
-                onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() }
+                onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() },
+                commands: commands
             )
         }
         autoQuit.update(config.autoQuit, playback: config.playbackProtection)
-        paletteWindowController.updateConfig(config, labels: hotkeyManager.shortcutLabels)
+        paletteWindowController.updateConfig(config, bindings: hotkeyManager.bindings)
     }
 }

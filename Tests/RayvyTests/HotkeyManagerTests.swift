@@ -4,6 +4,28 @@ import KeyboardShortcuts
 
 final class HotkeyManagerTests: XCTestCase {
     @MainActor
+    func testCommandsRespectExistingBindingsAndReload() {
+        let manager = HotkeyManager { _, _ in }
+        var config = Config()
+        config.commandShortcuts = ["system.restart": "alt+space", "system.lockScreen": "ctrl+option+l",
+                                   "custom.missing": "option+u", "system.sleep": "alt+up"]
+        func reload() {
+            manager.register(config: config, onTogglePalette: {}, onToggleClipboardHistory: {},
+                             commands: ["system.lockScreen": {}, "system.restart": {}, "system.sleep": {}])
+        }
+        reload()
+        XCTAssertNil(manager.bindings["custom.missing"])
+        XCTAssertNil(manager.bindings["system.restart"])
+        XCTAssertNil(manager.bindings["system.sleep"])
+        XCTAssertEqual(manager.bindings["system.lockScreen"], "ctrl+option+l")
+        config.commandShortcuts = ["system.restart": "ctrl+option+l"]
+        reload()
+        XCTAssertNil(manager.bindings["system.lockScreen"])
+        XCTAssertEqual(manager.bindings["system.restart"], "ctrl+option+l")
+        manager.unregisterAll()
+    }
+
+    @MainActor
     func testReloadTransfersAndSwapsAppShortcuts() throws {
         // KeyboardShortcuts stores preferences by name but unregisters by physical key.
         var saved: [KeyboardShortcuts.Name: KeyboardShortcuts.Shortcut] = [:]

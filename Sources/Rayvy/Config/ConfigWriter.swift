@@ -1,11 +1,30 @@
 import Foundation
 import TOMLKit
 
-/// Edit per-app settings, leaving other settings in the TOML tree.
+/// Edit settings, leaving other settings in the TOML tree.
 enum ConfigWriter {
     enum WriteError: Error {
         case parseFailed
         case writeFailed
+    }
+
+    static func setHotkey(_ key: String?, id: String, fileURL: URL = ConfigLoader.configFileURL) throws {
+        if id.hasPrefix("app.") {
+            try setDirectHotkey(key: key, bundleID: String(id.dropFirst(4)), fileURL: fileURL)
+            return
+        }
+        // Window and brightness bindings have defaults. An empty string explicitly disables one.
+        let group = String(id.prefix { $0 != "." })
+        let hasDefault = group == "window" || group == "brightness"
+        let section = hasDefault ? group + "_shortcuts" : "command_shortcuts"
+        let field = hasDefault ? String(id.dropFirst(group.count + 1)) : id
+        guard let table = try read(fileURL, create: key != nil || hasDefault) else { return }
+        if table[section] == nil { table[section] = TOMLTable() }
+        guard let entries = table[section]?.table else { throw WriteError.parseFailed }
+        if let key { entries[field] = key }
+        else if hasDefault { entries[field] = "" }
+        else { entries.remove(at: field) }
+        try save(table, to: fileURL)
     }
 
     /// A nil key clears all assignments for this app, including duplicate entries.

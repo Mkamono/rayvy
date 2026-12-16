@@ -259,7 +259,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         resultRows.removeAll(keepingCapacity: true)
         if let capture = model.hotkeyCapture {
             heading.stringValue = "Assign Hotkey"
-            subtitle.stringValue = capture.appName
+            subtitle.stringValue = capture.name
             let current = capture.currentKey.map { "Current   " + HotkeySpec.display($0) } ?? "No hotkey assigned"
             rows.append(.empty(capture.errorMessage ?? "Press a key combination", current))
         } else if model.isActionMenuOpen, let item = model.selectedItem {
@@ -297,7 +297,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             } else if !model.hasResults {
                 let empty = hotkeys ? "No direct hotkeys assigned" : clipboard ? "No clipboard history yet" : "No items available"
                 rows.append(.empty(model.query.isEmpty ? empty : "No results",
-                                   model.query.isEmpty ? (hotkeys ? "Select an app and press ⌘K to assign a hotkey." : clipboard ? "Copied text will appear here." : "") : "Try a different search."))
+                                   model.query.isEmpty ? (hotkeys ? "Select an app or command and press ⌘K to assign a hotkey." : clipboard ? "Copied text will appear here." : "") : "Try a different search."))
             }
         }
         // Reusing the visible cells avoids full table reconstruction on every edit.
