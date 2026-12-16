@@ -45,6 +45,19 @@ final class AppUsageTests: XCTestCase {
     }
 
     @MainActor
+    func testFrequentSettingsAndCommandsRankWithoutTyping() {
+        let usage = AppUsage(url: url)
+        defer { usage.flush(); try? FileManager.default.removeItem(at: url) }
+        let settings = PaletteItem(id: "settings.wifi", section: .settings, title: "Wi-Fi", subtitle: nil, action: {})
+        let lock = PaletteItem(id: "system.lockScreen", section: .commands, title: "Lock Screen", subtitle: nil, action: {})
+        usage.record(id: lock.id, query: "lock", now: now)
+        usage.record(id: settings.id, query: "wifi", now: now)
+        usage.record(id: settings.id, query: "wifi", now: now)
+        XCTAssertEqual(usage.results([app("A")], commands: [lock, settings], query: "", now: now).map(\.id),
+                       [settings.id, lock.id, "app.A"])
+    }
+
+    @MainActor
     func testRankingRetainsMatchesAndDecays() {
         let usage = AppUsage(url: url)
         defer { usage.flush(); try? FileManager.default.removeItem(at: url) }

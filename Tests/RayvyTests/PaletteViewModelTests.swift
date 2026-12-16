@@ -49,7 +49,7 @@ final class PaletteViewModelTests: XCTestCase {
             XCTAssertNotNil(actions[id])
         }
         try XCTUnwrap(actions["system.manageHotkeys"])()
-        XCTAssertEqual(model.selectedItem?.title, "Lock Screen")
+        XCTAssertTrue(model.sections.flatMap { $0.1 }.contains { $0.title == "Lock Screen" })
         try XCTUnwrap(actions["custom.g"])()
         XCTAssertEqual(model.query, "g ")
         XCTAssertEqual(model.selectedID, "custom.g")
@@ -118,6 +118,27 @@ final class PaletteViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testScopeSwitchAndConflict() throws {
+        let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
+        model.reset()
+        model.setQuery("Lock Screen")
+        model.switchScope(toClipboard: true)
+        XCTAssertEqual(model.scopedSection, .clipboard)
+        model.switchScope(toClipboard: false)
+        XCTAssertEqual(model.selectedID, "system.lockScreen")
+        model.updateHotkeys(["palette": "option+space"])
+        model.beginHotkeyCapture(id: "system.lockScreen", name: "Lock Screen")
+        defer { model.cancelHotkeyCapture() }
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .option,
+            timestamp: 0, windowNumber: 0, context: nil, characters: " ", charactersIgnoringModifiers: " ",
+            isARepeat: false, keyCode: 49))
+        model.handleHotkeyCapture(event: event)
+        XCTAssertEqual(model.hotkeyCapture?.conflict?.id, "palette")
+        XCTAssertNil(model.hotkeyCapture?.pending)
+    }
+
+    @MainActor
     func testManageHotkeysNavigationAndLockSearch() {
         let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
@@ -129,9 +150,9 @@ final class PaletteViewModelTests: XCTestCase {
         XCTAssertEqual(model.selectedID, "system.manageHotkeys")
         model.activateSelected()
         XCTAssertEqual(model.scopedSection, .hotkeys)
-        XCTAssertFalse(model.hasResults)
+        XCTAssertEqual(Set(model.sections.last!.1.map(\.id)), ["hotkey.palette", "hotkey.clipboardHistory"])
         model.updateHotkeys(["app.missing.app": "option+t", "app.com.apple.finder": "cmd+b"])
-        XCTAssertEqual(model.sections.last?.1.count, 2)
+        XCTAssertEqual(model.sections.last?.1.count, 4)
         model.setQuery("option+t")
         XCTAssertEqual(model.selectedItem?.title, "missing.app")
         XCTAssertEqual(model.selectedItem?.actions.map(\.id), ["assignHotkey", "removeHotkey"])
@@ -186,7 +207,7 @@ final class PaletteViewModelTests: XCTestCase {
         XCTAssertNil(model.selectedItem)
         model.reset()
         XCTAssertTrue(model.query.isEmpty)
-        XCTAssertTrue(model.sections.contains { $0.0 == .commands })
+        XCTAssertTrue(model.sections.contains { $0.0 == .results })
         model.setQuery("Open Rayvy Settings")
         XCTAssertEqual(model.selectedID, "system.openSettings")
     }
@@ -228,8 +249,7 @@ final class PaletteViewModelTests: XCTestCase {
         history.add(text: String(repeating: "あ", count: 350) + "Needle")
         for number in 0..<12 { history.add(text: "item \(number)") }
         model.reset()
-        XCTAssertEqual(model.sections.first { $0.0 == .applications }?.1.count, min(10, apps.apps.count))
-        XCTAssertEqual(model.sections.first { $0.0 == .commands }?.1.count, 5)
+        XCTAssertEqual(model.sections.first { $0.0 == .results }?.1.count, 15)
         XCTAssertEqual(model.sections.first { $0.0 == .clipboard }?.1.count, 5)
         model.setQuery("item ")
         XCTAssertEqual(model.sections.first { $0.0 == .clipboard }?.1.count, 12)

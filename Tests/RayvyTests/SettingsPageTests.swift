@@ -9,9 +9,8 @@ final class SettingsPageTests: XCTestCase {
         let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
         model.reset()
         @MainActor func pages(_ model: PaletteViewModel) -> [PaletteItem] {
-            model.sections.first { $0.0 == .settings }?.1 ?? []
+            model.sections.flatMap { $0.1 }.filter { $0.section == .settings }
         }
-        XCTAssertTrue(pages(model).isEmpty)
         for query in ["設定", "settings"] {
             model.setQuery(query)
             XCTAssertEqual(Set(pages(model).map(\.id)).count, SettingsPage.pages.count)

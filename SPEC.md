@@ -70,7 +70,7 @@ Rayvy自身や必要なシステムプロセスは対象外とする。
 以下をCommand Paletteから実行可能にする。
 
 * Lock Screen（画面ロック）
-* Manage Hotkeys（アプリの割り当てを検索・変更・解除）
+* Manage Hotkeys（ランチャー、履歴、アプリ、コマンドの割り当てを検索・変更・移動・解除）
 * Sleep
 * Restart
 * Shutdown
@@ -139,7 +139,7 @@ bundle_id = "com.apple.Safari"
 汎用のGUI設定画面は作らない。Command PaletteのApp項目で⌘Kから開くアクションメニューで、
 「Assign Hotkey」でDirect Hotkeyを設定する。設定済みのアプリには「Change Hotkey」と「Remove Hotkey」を表示し、変更・解除をconfig.tomlの `[[hotkeys]]` に反映する。
 「Auto Quit」ではアプリごとに非アクティブ後の通常終了までの秒数を選択・入力し、config.tomlの `[auto_quit]` に反映する。Offで解除する。Manage Auto Quitで一覧・変更・解除する。パレット内で秒数またはs/m/h付き時間を入力できる。再生中の保護は `[auto_quit_playback]` でアプリごとに指定する。
-それ以外の設定項目(launcher/clipboardのhotkeyや個別の設定値の編集など)はGUIから変更できるようにしない。
+Manage Hotkeys でランチャーと履歴のキーも管理する。競合時には割り当て先を表示し、移動の確認後に両方の変更を一度に保存する。
 
 ## ローカル状態
 

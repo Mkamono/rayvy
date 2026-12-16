@@ -107,29 +107,19 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         viewModel.updateHotkeys(bindings)
     }
 
-    func toggle() {
-        if panel.isVisible {
+    func toggle(scopedToClipboard: Bool = false) {
+        if !panel.isVisible {
+            present(scopedToClipboard: scopedToClipboard)
+        } else if (viewModel.scopedSection == .clipboard) == scopedToClipboard {
             hide()
         } else {
-            show()
-        }
-    }
-
-    /// Toggles the palette scoped straight to Clipboard History (the Clipboard History hotkey).
-    func toggleClipboardHistory() {
-        if panel.isVisible {
-            hide()
-        } else {
-            showClipboardHistory()
+            viewModel.switchScope(toClipboard: scopedToClipboard)
+            palette.focusSearch()
         }
     }
 
     func show() {
         present(scopedToClipboard: false)
-    }
-
-    func showClipboardHistory() {
-        present(scopedToClipboard: true)
     }
 
     private func present(scopedToClipboard: Bool) {
@@ -205,15 +195,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
             switch event.keyCode {
             case 53: // Escape
-                if self.viewModel.isActionMenuOpen {
-                    self.viewModel.closeActionMenu()
-                } else if self.viewModel.inAutoQuit {
-                    self.viewModel.backFromAutoQuit()
-                } else if self.viewModel.scopedSection == .hotkeys {
-                    self.viewModel.leaveHotkeys()
-                } else {
-                    self.hide()
-                }
+                self.viewModel.goBack()
                 return nil
             case 123, 124:
                 return self.viewModel.adjustBrightness(by: event.keyCode == 123 ? -5 : 5) ? nil : event

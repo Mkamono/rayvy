@@ -2,14 +2,14 @@ import AppKit
 import Foundation
 
 enum PaletteSection: String, CaseIterable {
-    case results = "Applications & Commands"
+    case results = "Results"
     case alerts = "Alerts"
     case applications = "Applications"
     case commands = "Commands"
     case settings = "System Settings"
     case autoQuit = "Auto Quit"
     case delay = "Quit after inactivity"
-    case hotkeys = "Direct Hotkeys"
+    case hotkeys = "Hotkeys"
     case clipboard = "Clipboard History"
 }
 

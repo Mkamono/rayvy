@@ -43,7 +43,7 @@ struct SettingsPage {
                     subtitle: "システム設定",
                     icon: NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
                         ?? NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil),
-                    searchTerms: keywords,
+                    searchTerms: keywords + " System Settings",
                     dismissesToPreviousApp: false, action: {
                         if !NSWorkspace.shared.open(url) { NSSound.beep() }
                     })

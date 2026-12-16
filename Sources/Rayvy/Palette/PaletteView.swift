@@ -213,19 +213,17 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
     func controlTextDidChange(_ notification: Notification) { model.setQuery(search.stringValue) }
 
     @objc private func clearSearch() { model.setQuery(""); focusSearch() }
-    @objc private func goBack() {
-        if model.hotkeyCapture != nil { model.cancelHotkeyCapture() }
-        else { model.closeActionMenu() }
-    }
+    @objc private func goBack() { model.goBack() }
+
     @objc private func more() {
-        if model.inAutoQuit { model.backFromAutoQuit() }
-        else if model.isActionMenuOpen { goBack() } else { model.toggleActionMenu() }
+        if model.inAutoQuit || model.isActionMenuOpen || model.hotkeyCapture != nil { goBack() }
+        else { model.toggleActionMenu() }
     }
     @objc private func confirm() {
-        if model.hotkeyCapture != nil { goBack() }
+        if model.hotkeyCapture?.conflict != nil { model.confirmTransfer() }
+        else if model.hotkeyCapture != nil { goBack() }
         else if model.isActionMenuOpen { model.activateActionMenuSelection() }
-        else if model.selectedItem == nil && model.inAutoQuit { model.backFromAutoQuit() }
-        else if model.selectedItem == nil { model.dismiss() }
+        else if model.selectedItem == nil { goBack() }
         else { model.activateSelected() }
     }
     @objc private func clicked() {
@@ -246,9 +244,9 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         let show = model.showsSearch
         let returning = search.isHidden && show
         search.isHidden = !show
-        badge.isHidden = !show || model.isActionMenuOpen
+        badge.isHidden = !show || model.isActionMenuOpen || hotkeys || model.inAutoQuit
         clear.isHidden = !show || model.searchText.isEmpty
-        back.isHidden = show && !model.isActionMenuOpen
+        back.isHidden = !badge.isHidden
         heading.isHidden = show
         subtitle.isHidden = show
         if search.stringValue != model.searchText {
@@ -272,7 +270,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             rows += actions.enumerated().map { .action($0.offset, $0.element) }
             if actions.isEmpty { rows.append(.empty("No matching actions", "Try a different search.")) }
         } else {
-            let prompt = model.autoQuitPrompt ?? (hotkeys ? "Search direct hotkeys…" : clipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…")
+            let prompt = model.autoQuitPrompt ?? (hotkeys ? "Search hotkeys…" : clipboard ? "Search clipboard history…" : "Search apps, commands, clipboard…")
             if search.placeholderString != prompt {
                 search.placeholderString = prompt
                 search.setAccessibilityLabel(prompt)
@@ -353,7 +351,11 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
         secondary.isHidden = true
         primary.isHidden = model.isActionMenuOpen && highlighted == nil
         hint.isHidden = highlighted == nil
-        if model.hotkeyCapture != nil { primary.title = "Cancel    esc" }
+        if model.hotkeyCapture?.conflict != nil {
+            primary.title = "Move    ↵"
+            secondary.title = "Cancel    esc"
+            secondary.isHidden = false
+        } else if model.hotkeyCapture != nil { primary.title = "Cancel    esc" }
         else if model.isActionMenuOpen {
             primary.title = "Select    ↵"
             secondary.title = "Back    esc"
@@ -374,7 +376,7 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             case .commands: primary.title = "Run    ↵"
             default: primary.title = "Open    ↵"
             }
-        } else { primary.title = "Close    esc" }
+        } else { primary.title = model.scopedSection == .hotkeys ? "Back    esc" : "Close    esc" }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }

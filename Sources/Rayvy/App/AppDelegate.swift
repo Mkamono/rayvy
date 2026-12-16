@@ -41,6 +41,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configWatcher = watcher
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !paletteWindowController.isVisible { paletteWindowController.show() }
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         clipboardMonitor.stop()
         clipboardHistory.flush()
@@ -62,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hotkeyManager.register(
                 config: newConfig,
                 onTogglePalette: { [weak self] in self?.paletteWindowController.toggle() },
-                onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggleClipboardHistory() },
+                onToggleClipboardHistory: { [weak self] in self?.paletteWindowController.toggle(scopedToClipboard: true) },
                 commands: commands
             )
         }

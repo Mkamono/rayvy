@@ -17,6 +17,18 @@ final class ConfigWriterTests: XCTestCase {
         super.tearDown()
     }
 
+    func testMoveShortcutBetweenBuiltinsAndApps() throws {
+        let file = tempFileURL!
+        try ConfigWriter.setHotkey("option+space", id: "app.example", replacing: "palette", fileURL: file)
+        let first = try XCTUnwrap(ConfigLoader.load(from: file))
+        XCTAssertEqual(first.launcher.hotkey, "")
+        XCTAssertTrue(first.hotkeys.contains { $0.bundleID == "example" })
+        try ConfigWriter.setHotkey("option+space", id: "clipboardHistory", replacing: "app.example", fileURL: file)
+        let second = try XCTUnwrap(ConfigLoader.load(from: file))
+        XCTAssertEqual(second.clipboard.hotkey, "option+space")
+        XCTAssertFalse(second.hotkeys.contains { $0.bundleID == "example" })
+    }
+
     func testCommandHotkeysRoundTripAndDisableDefaults() throws {
         let file = tempFileURL!
         try ConfigWriter.setHotkey("ctrl+option+l", id: "system.lockScreen", fileURL: file)

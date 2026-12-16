@@ -45,8 +45,10 @@ final class BrightnessTests: XCTestCase {
     func testPaletteAndClipboardScope() {
         let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
+        model.customCommands = [CustomCommand(name: "Brightness 80 preset", command: "/usr/bin/true")]
         model.reset()
         model.setQuery("brightness 80")
+        XCTAssertTrue(model.sections.flatMap { $0.1 }.contains { $0.title == "Brightness 80 preset" })
         XCTAssertEqual(model.selectedItem?.brightnessLevel, 80)
         XCTAssertFalse(model.adjustBrightness(by: 5))
         model.reset(scopedToClipboard: true)

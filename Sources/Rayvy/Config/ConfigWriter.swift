@@ -8,9 +8,24 @@ enum ConfigWriter {
         case writeFailed
     }
 
-    static func setHotkey(_ key: String?, id: String, fileURL: URL = ConfigLoader.configFileURL) throws {
+    static func setHotkey(_ key: String?, id: String, replacing owner: String? = nil,
+                          fileURL: URL = ConfigLoader.configFileURL) throws {
+        guard let table = try read(fileURL, create: true) else { throw WriteError.parseFailed }
+        if let owner { try edit(nil, id: owner, in: table) }
+        try edit(key, id: id, in: table)
+        try save(table, to: fileURL)
+    }
+
+    private static func edit(_ key: String?, id: String, in table: TOMLTable) throws {
         if id.hasPrefix("app.") {
-            try setDirectHotkey(key: key, bundleID: String(id.dropFirst(4)), fileURL: fileURL)
+            try editApp(key, bundleID: String(id.dropFirst(4)), in: table)
+            return
+        }
+        if id == "palette" || id == "clipboardHistory" {
+            let section = id == "palette" ? "launcher" : "clipboard"
+            if table[section] == nil { table[section] = TOMLTable() }
+            guard let entries = table[section]?.table else { throw WriteError.parseFailed }
+            entries["hotkey"] = key ?? ""
             return
         }
         // Window and brightness bindings have defaults. An empty string explicitly disables one.
@@ -18,18 +33,21 @@ enum ConfigWriter {
         let hasDefault = group == "window" || group == "brightness"
         let section = hasDefault ? group + "_shortcuts" : "command_shortcuts"
         let field = hasDefault ? String(id.dropFirst(group.count + 1)) : id
-        guard let table = try read(fileURL, create: key != nil || hasDefault) else { return }
         if table[section] == nil { table[section] = TOMLTable() }
         guard let entries = table[section]?.table else { throw WriteError.parseFailed }
         if let key { entries[field] = key }
         else if hasDefault { entries[field] = "" }
         else { entries.remove(at: field) }
-        try save(table, to: fileURL)
     }
 
     /// A nil key clears all assignments for this app, including duplicate entries.
     static func setDirectHotkey(key: String?, bundleID: String, fileURL: URL = ConfigLoader.configFileURL) throws {
         guard let table = try read(fileURL, create: key != nil) else { return }
+        try editApp(key, bundleID: bundleID, in: table)
+        try save(table, to: fileURL)
+    }
+
+    private static func editApp(_ key: String?, bundleID: String, in table: TOMLTable) throws {
         if let key {
             // TOMLKit copies inserted arrays, so mutate the array fetched from the table.
             if table["hotkeys"] == nil { table["hotkeys"] = TOMLArray() }
@@ -48,8 +66,6 @@ enum ConfigWriter {
             guard !matches.isEmpty else { return }
             for index in matches.reversed() { entries.remove(at: index) }
         }
-
-        try save(table, to: fileURL)
     }
 
     static func setAutoQuit(seconds: Int?, bundleID: String, protectPlayback: Bool? = nil, fileURL: URL = ConfigLoader.configFileURL) throws {

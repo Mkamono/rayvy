@@ -9,6 +9,7 @@ final class PaletteViewModel {
         let currentKey: String?
         var preview = ""
         var pending: (code: UInt16, spec: String)?
+        var conflict: (id: String, spec: String)?
         var errorMessage: String?
     }
 
@@ -18,6 +19,7 @@ final class PaletteViewModel {
     var selectedID: String? { selectedItem?.id }
     enum Update { case rows, selection, icons }
     var onUpdate: ((Update) -> Void)?
+    private var savedSearch: (query: String, selection: String?)?
     private var previousQuery = ""
     private(set) var scopedSection: PaletteSection?
     private var actionQuery: String?
@@ -83,6 +85,7 @@ final class PaletteViewModel {
     /// Each opening starts a new selection. Pass `scopedToClipboard: true`
     /// for the Clipboard History hotkey, which opens straight into a clipboard-only view.
     func reset(scopedToClipboard: Bool = false) {
+        savedSearch = nil
         brightness = nil
         brightnessFailed = false
         applyingBrightness = false
@@ -96,6 +99,25 @@ final class PaletteViewModel {
         editor = nil
         scopedSection = scopedToClipboard ? .clipboard : nil
         recomputeItems()
+    }
+
+    func switchScope(toClipboard: Bool) {
+        let current = (query, selectedID)
+        let prior = savedSearch
+        reset(scopedToClipboard: toClipboard)
+        savedSearch = current
+        if let prior {
+            setQuery(prior.query)
+            recomputeItems(keeping: prior.selection)
+        }
+    }
+
+    func goBack() {
+        if hotkeyCapture != nil { cancelHotkeyCapture() }
+        else if isActionMenuOpen { closeActionMenu() }
+        else if inAutoQuit { backFromAutoQuit() }
+        else if scopedSection == .hotkeys { leaveHotkeys() }
+        else { dismiss() }
     }
 
     // Update results in the same event as the edit, before a following Return.
@@ -248,36 +270,27 @@ final class PaletteViewModel {
         } else if scopedSection == .clipboard {
             append(.clipboard, clipboardItems, limit: clipboardItems.count)
         } else if scopedSection == .hotkeys {
-            append(.hotkeys, makeHotkeyItems(), limit: directHotkeys.count)
-        } else if let command = customCommands.first(where: { $0.input(for: query) != nil }) {
-            sections.append((.commands, [customItem(command)]))
-        } else if let url = Self.webURL(query) {
-            let open = PaletteItem(id: "web.open", section: .commands, title: "Open URL",
-                                   subtitle: "既定のブラウザで開く",
-                                   icon: NSImage(systemSymbolName: "globe", accessibilityDescription: nil),
-                                   dismissesToPreviousApp: false, action: { NSWorkspace.shared.open(url) })
-            sections.append((.commands, [open]))
-        } else if let position = NotificationCommand.position(query) {
-            sections.append((.commands, [NotificationCommand.numberedItem(position)]))
-        } else if let request = brightnessRequest {
-            sections.append((.commands, [brightnessItem(request)]))
+            append(.hotkeys, makeHotkeyItems(), limit: Int.max)
         } else {
-            if query.isEmpty {
-                let apps = AppUsage.shared.results(appItems, query: query)
-                append(.applications, apps, limit: 10)
-                append(.commands, commandItems, limit: 5)
-            } else {
-                let results = AppUsage.shared.results(appItems, commands: commandItems + customCommands.map(customItem), query: query)
-                if let first = results.first {
-                    let mixed = results.contains { $0.section != first.section }
-                    sections.append((mixed ? .results : first.section, results))
-                }
-                if ["settings", "system settings"].contains(query.lowercased()) {
-                    sections.append((.settings, settingsItems))
-                } else {
-                    append(.settings, settingsItems, limit: settingsItems.count)
-                }
+            // Explicit input actions lead, but never hide other matches.
+            var results: [PaletteItem] = []
+            if let command = customCommands.first(where: { $0.input(for: query) != nil }) {
+                results.append(customItem(command))
+            } else if let url = Self.webURL(query) {
+                results.append(PaletteItem(id: "web.open", section: .commands, title: "Open URL",
+                    subtitle: "既定のブラウザで開く", icon: NSImage(systemSymbolName: "globe", accessibilityDescription: nil),
+                    dismissesToPreviousApp: false, action: { NSWorkspace.shared.open(url) }))
+            } else if let position = NotificationCommand.position(query) {
+                results.append(NotificationCommand.numberedItem(position))
+            } else if let request = brightnessRequest {
+                results.append(brightnessItem(request))
             }
+            let firstID = results.first?.id
+            let candidates = commandItems + customCommands.map(customItem) + settingsItems
+            let ranked = AppUsage.shared.results(appItems, commands: candidates, query: query)
+            results += ranked.filter { $0.id != firstID }
+            if query.isEmpty { results = Array(results.prefix(15)) }
+            if !results.isEmpty { sections.append((.results, results)) }
             append(.clipboard, clipboardItems, limit: query.isEmpty ? 5 : clipboardItems.count)
         }
         flatItems = sections.flatMap { $0.1 }
@@ -472,13 +485,14 @@ final class PaletteViewModel {
         let apps = Dictionary(appIndex.apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let commands = commandItems + customCommands.map(customItem)
         let brightness = ["brightness.up": "Brightness Up", "brightness.down": "Brightness Down"]
-        return directHotkeys.compactMap { id, key -> PaletteItem? in
-            guard id != "palette", id != "clipboardHistory" else { return nil }
+        let builtins = ["palette": "Rayvy Launcher", "clipboardHistory": "Clipboard History"]
+        return Set(directHotkeys.keys).union(builtins.keys).map { id -> PaletteItem in
+            let key = directHotkeys[id] ?? ""
             let bundle = id.hasPrefix("app.") ? String(id.dropFirst(4)) : nil
             let app = bundle.flatMap { apps[$0] }
             let command = commands.first { $0.id == id }
-            let name = app?.name ?? bundle ?? command?.title ?? brightness[id] ?? id
-            let label = HotkeySpec.display(key)
+            let name = builtins[id] ?? app?.name ?? bundle ?? command?.title ?? brightness[id] ?? id
+            let label = key.isEmpty ? "Unassigned" : HotkeySpec.display(key)
             return PaletteItem(
                 id: "hotkey." + id, section: .hotkeys, title: name,
                 subtitle: app == nil ? nil : bundle, icon: command?.icon, searchTerms: "\(key) \(label)", shortcut: label,
@@ -580,7 +594,7 @@ final class PaletteViewModel {
         }
         if inAutoQuit { item.action(); return }
         let scope = scopedSection
-        if item.section == .commands && commandItems.contains(where: { $0.id == item.id }) {
+        if item.section == .settings || commandItems.contains(where: { $0.id == item.id }) {
             AppUsage.shared.record(id: item.id, query: query)
         }
         item.action()
@@ -648,19 +662,26 @@ final class PaletteViewModel {
         switch event.type {
         case .flagsChanged:
             guard capture.pending == nil else { return }
-            capture.preview = modifiers
+            if capture.conflict == nil { capture.preview = modifiers }
         case .keyDown:
             guard !event.isARepeat else { return }
             if event.keyCode == 53 && modifiers.isEmpty {
                 cancelHotkeyCapture()
                 return
             }
+            if modifiers.isEmpty, [36, 76].contains(event.keyCode), capture.conflict != nil {
+                confirmTransfer()
+                return
+            }
+            capture.conflict = nil
             guard capture.pending == nil, let shortcut = KeyboardShortcuts.Shortcut(event: event) else { return }
             capture.preview = shortcut.description
             if modifiers.isEmpty {
                 capture.errorMessage = "Add a modifier key (⌘⌥⌃⇧)"
-            } else if directHotkeys.contains(where: { $0.key != capture.id && HotkeySpec.parse($0.value) == shortcut }) {
-                capture.errorMessage = "Already assigned in Rayvy. Choose another key."
+            } else if let owner = directHotkeys.first(where: { $0.key != capture.id && HotkeySpec.parse($0.value) == shortcut }) {
+                let name = makeHotkeyItems().first { $0.id == "hotkey." + owner.key }?.title ?? owner.key
+                capture.conflict = (owner.key, owner.value)
+                capture.errorMessage = "Assigned to " + name + " · Return to move"
             } else if let spec = HotkeySpec.describe(shortcut) {
                 capture.errorMessage = nil
                 capture.pending = (event.keyCode, spec)
@@ -678,7 +699,7 @@ final class PaletteViewModel {
                     capture.pending = nil
                 }
             }
-            capture.preview = modifiers
+            if capture.conflict == nil { capture.preview = modifiers }
         default:
             return
         }
@@ -686,8 +707,23 @@ final class PaletteViewModel {
         onUpdate?(.rows)
     }
 
-    private func saveDirectHotkey(_ key: String?, id: String) throws {
-        try ConfigWriter.setHotkey(key, id: id)
+    func confirmTransfer() {
+        guard let capture = hotkeyCapture, let conflict = capture.conflict else { return }
+        guard directHotkeys[conflict.id] == conflict.spec else {
+            hotkeyCapture?.conflict = nil
+            hotkeyCapture?.errorMessage = "Assignment changed. Press the keys again."
+            return
+        }
+        do {
+            try saveDirectHotkey(conflict.spec, id: capture.id, replacing: conflict.id)
+        } catch {
+            hotkeyCapture?.errorMessage = "Failed to save config.toml"
+        }
+    }
+
+    private func saveDirectHotkey(_ key: String?, id: String, replacing owner: String? = nil) throws {
+        try ConfigWriter.setHotkey(key, id: id, replacing: owner)
+        if let owner { directHotkeys[owner] = nil }
         directHotkeys[id] = key
         refreshApplications()
         hotkeyCapture = nil

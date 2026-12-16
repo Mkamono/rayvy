@@ -30,10 +30,9 @@ final class KeepAwake: NSObject {
         guard statusItem == nil else { return }
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         status.button?.image = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: "Keep Awake")
-        status.button?.toolTip = "Rayvy · Keep Awake"
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Stop Keeping Awake", action: #selector(stop), keyEquivalent: "").target = self
-        status.menu = menu
+        status.button?.toolTip = "Keep Awake · Click to allow sleep"
+        status.button?.target = self
+        status.button?.action = #selector(stop)
         statusItem = status
     }
 
