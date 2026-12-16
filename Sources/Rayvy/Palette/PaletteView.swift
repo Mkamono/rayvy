@@ -261,7 +261,8 @@ final class PaletteView: NSView, NSTableViewDataSource, NSTableViewDelegate, NST
             heading.stringValue = "Assign Hotkey"
             subtitle.stringValue = capture.name
             let current = capture.currentKey.map { "Current   " + HotkeySpec.display($0) } ?? "No hotkey assigned"
-            rows.append(.empty(capture.errorMessage ?? "Press a key combination", current))
+            let title = capture.preview.isEmpty ? "Press a key combination" : capture.preview
+            rows.append(.empty(title, capture.errorMessage ?? current))
         } else if model.isActionMenuOpen, let item = model.selectedItem {
             let prompt = "Search actions…"
             search.placeholderString = prompt

@@ -6,7 +6,9 @@ final class PaletteViewModel {
     struct HotkeyCaptureState {
         let id: String
         let name: String
-        var currentKey: String?
+        let currentKey: String?
+        var preview = ""
+        var pending: (code: UInt16, spec: String)?
         var errorMessage: String?
     }
 
@@ -629,7 +631,8 @@ final class PaletteViewModel {
     /// `handleHotkeyCapture(event:)` instead of normal palette navigation while this is non-nil.
     func beginHotkeyCapture(id: String, name: String) {
         actionQuery = nil
-        hotkeyCapture = HotkeyCaptureState(id: id, name: name, currentKey: directHotkeys[id], errorMessage: nil)
+        hotkeyCapture = HotkeyCaptureState(id: id, name: name, currentKey: directHotkeys[id],
+                                           preview: HotkeySpec.modifierLabel(NSEvent.modifierFlags))
         onUpdate?(.rows)
     }
 
@@ -638,42 +641,49 @@ final class PaletteViewModel {
         onUpdate?(.rows)
     }
 
-    /// Validates the pressed key combo and, if usable, writes it to `config.toml` as `id`'s
-    /// Direct Hotkey. An unusable combo (no modifier, or a key `HotkeySpec` doesn't recognize)
-    /// shows an inline error and keeps capturing rather than closing the screen.
+    // Record the combination at key-down, even if a modifier is released first.
     func handleHotkeyCapture(event: NSEvent) {
         guard var capture = hotkeyCapture else { return }
-
-        guard let shortcut = KeyboardShortcuts.Shortcut(event: event) else { return }
-
-        guard !shortcut.modifiers.isEmpty else {
-            capture.errorMessage = "Add a modifier key (\u{2318}\u{2325}\u{2303}\u{21e7})"
-            hotkeyCapture = capture
-            onUpdate?(.rows)
+        let modifiers = HotkeySpec.modifierLabel(event.modifierFlags)
+        switch event.type {
+        case .flagsChanged:
+            guard capture.pending == nil else { return }
+            capture.preview = modifiers
+        case .keyDown:
+            guard !event.isARepeat else { return }
+            if event.keyCode == 53 && modifiers.isEmpty {
+                cancelHotkeyCapture()
+                return
+            }
+            guard capture.pending == nil, let shortcut = KeyboardShortcuts.Shortcut(event: event) else { return }
+            capture.preview = shortcut.description
+            if modifiers.isEmpty {
+                capture.errorMessage = "Add a modifier key (⌘⌥⌃⇧)"
+            } else if directHotkeys.contains(where: { $0.key != capture.id && HotkeySpec.parse($0.value) == shortcut }) {
+                capture.errorMessage = "Already assigned in Rayvy. Choose another key."
+            } else if let spec = HotkeySpec.describe(shortcut) {
+                capture.errorMessage = nil
+                capture.pending = (event.keyCode, spec)
+            } else {
+                capture.errorMessage = "Unsupported key"
+            }
+        case .keyUp:
+            if let pending = capture.pending {
+                guard event.keyCode == pending.code else { return }
+                do {
+                    try saveDirectHotkey(pending.spec, id: capture.id)
+                    return
+                } catch {
+                    capture.errorMessage = "Failed to save config.toml"
+                    capture.pending = nil
+                }
+            }
+            capture.preview = modifiers
+        default:
             return
         }
-
-        guard let spec = HotkeySpec.describe(shortcut) else {
-            capture.errorMessage = "Unsupported key"
-            hotkeyCapture = capture
-            onUpdate?(.rows)
-            return
-        }
-
-        if directHotkeys.contains(where: { $0.key != capture.id && HotkeySpec.parse($0.value) == shortcut }) {
-            capture.errorMessage = "Already assigned in Rayvy. Choose another key."
-            hotkeyCapture = capture
-            onUpdate?(.rows)
-            return
-        }
-
-        do {
-            try saveDirectHotkey(spec, id: capture.id)
-        } catch {
-            capture.errorMessage = "Failed to save config.toml"
-            hotkeyCapture = capture
-            onUpdate?(.rows)
-        }
+        hotkeyCapture = capture
+        onUpdate?(.rows)
     }
 
     private func saveDirectHotkey(_ key: String?, id: String) throws {

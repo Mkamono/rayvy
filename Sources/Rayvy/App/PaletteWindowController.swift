@@ -174,17 +174,14 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     private func installKeyEventMonitor() {
         removeKeyEventMonitor()
-        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        keyEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             guard let self else { return event }
 
             if self.viewModel.hotkeyCapture != nil {
-                if event.keyCode == 53 { // Escape
-                    self.viewModel.cancelHotkeyCapture()
-                } else {
-                    self.viewModel.handleHotkeyCapture(event: event)
-                }
+                self.viewModel.handleHotkeyCapture(event: event)
                 return nil
             }
+            guard event.type == .keyDown else { return event }
 
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
             // This accessory app has no Edit menu to dispatch field-editor shortcuts.

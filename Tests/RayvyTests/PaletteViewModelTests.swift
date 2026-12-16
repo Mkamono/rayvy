@@ -1,8 +1,35 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import Rayvy
 
 final class PaletteViewModelTests: XCTestCase {
+    @MainActor
+    func testHotkeyPreviewAndModifiedEscape() throws {
+        let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let model = PaletteViewModel(appIndex: AppIndex(), clipboardHistory: history, onQuitRayvy: {})
+        @MainActor func send(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags, _ code: UInt16) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags,
+                timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: code))
+            model.handleHotkeyCapture(event: event)
+        }
+        model.beginHotkeyCapture(id: "system.lockScreen", name: "Lock Screen")
+        defer { model.cancelHotkeyCapture() }
+        try send(.flagsChanged, .option, 58)
+        XCTAssertEqual(model.hotkeyCapture?.preview, "⌥")
+        try send(.keyDown, .option, 33)
+        XCTAssertEqual(model.hotkeyCapture?.pending?.spec, "option+[")
+        try send(.flagsChanged, [], 58)
+        XCTAssertEqual(model.hotkeyCapture?.pending?.spec, "option+[")
+        try send(.keyDown, [], 53)
+        XCTAssertNil(model.hotkeyCapture)
+        model.beginHotkeyCapture(id: "system.lockScreen", name: "Lock Screen")
+        try send(.keyDown, .command, 53)
+        XCTAssertEqual(model.hotkeyCapture?.pending?.spec, "cmd+escape")
+        XCTAssertEqual(model.hotkeyCapture?.preview, "⌘⎋")
+    }
+
     @MainActor
     func testCommandCaptureAndInputHotkey() throws {
         let history = ClipboardHistory(storageURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))

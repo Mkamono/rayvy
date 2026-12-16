@@ -30,7 +30,9 @@ final class HotkeySpecTests: XCTestCase {
     }
 
     func testRoundTrip() {
-        for spec in ["option+space", "cmd+t", "option+b", "control+shift+z"] {
+        for spec in ["option+space", "cmd+t", "option+b", "control+shift+z", "opt+[", "cmd+ctrl+[",
+                     "cmd+esc", "option+]", "cmd+\\", "ctrl+;", "cmd+`", "cmd+=", "cmd+/",
+                     "option+f1", "cmd+f20", "ctrl+pageup", "cmd+forwarddelete"] {
             let shortcut = HotkeySpec.parse(spec)
             XCTAssertNotNil(shortcut, "failed to parse \(spec)")
             let described = shortcut.flatMap(HotkeySpec.describe)

@@ -8,6 +8,7 @@ enum HotkeySpec {
         "command": .command,
         "option": .option,
         "alt": .option,
+        "opt": .option,
         "shift": .shift,
         "control": .control,
         "ctrl": .control
@@ -24,6 +25,15 @@ enum HotkeySpec {
         ("y", .y), ("z", .z),
         ("0", .zero), ("1", .one), ("2", .two), ("3", .three), ("4", .four),
         ("5", .five), ("6", .six), ("7", .seven), ("8", .eight), ("9", .nine),
+        ("[", .leftBracket), ("]", .rightBracket), ("\\", .backslash),
+        (";", .semicolon), ("'", .quote), ("`", .backtick), ("-", .minus), ("=", .equal),
+        (",", .comma), (".", .period), ("/", .slash),
+        ("home", .home), ("end", .end), ("pageup", .pageUp), ("pagedown", .pageDown),
+        ("forwarddelete", .deleteForward),
+        ("f1", .f1), ("f2", .f2), ("f3", .f3), ("f4", .f4), ("f5", .f5),
+        ("f6", .f6), ("f7", .f7), ("f8", .f8), ("f9", .f9), ("f10", .f10),
+        ("f11", .f11), ("f12", .f12), ("f13", .f13), ("f14", .f14), ("f15", .f15),
+        ("f16", .f16), ("f17", .f17), ("f18", .f18), ("f19", .f19), ("f20", .f20),
         ("space", .space),
         ("return", .return), ("enter", .return),
         ("tab", .tab),
@@ -77,8 +87,11 @@ enum HotkeySpec {
         parse(spec).map { String(describing: $0) } ?? spec
     }
 
-    /// Renders a `Shortcut` back into config-string form, e.g. `"option+space"`. Used for
-    /// diagnostics and tests; not required at runtime.
+    static func modifierLabel(_ flags: NSEvent.ModifierFlags) -> String {
+        let symbols: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+        return symbols.compactMap { flags.contains($0.0) ? $0.1 : nil }.joined()
+    }
+
     static func describe(_ shortcut: KeyboardShortcuts.Shortcut) -> String? {
         guard let key = shortcut.key, let keyToken = tokensByKey[key] else { return nil }
 

@@ -132,7 +132,7 @@ key = "option+t"
 bundle_id = "com.mitchellh.ghostty"
 ```
 
-Hotkeyの文字列は修飾キー(`cmd`/`command`、`option`/`alt`、`shift`、`control`/`ctrl`)とキーを `+` で
+Hotkeyの文字列は修飾キー(`cmd`/`command`、`option`/`opt`/`alt`、`shift`、`control`/`ctrl`)とキーを `+` で
 つなげる(例: `"cmd+shift+t"`)。不正な値にすると、以前の割り当てをそのまま残さず解除する。
 
 通常の検索欄に ⌘V で HTTP/HTTPS の URL を貼り付け、Return を押すと既定のブラウザで開きます。検索欄では ⌘A・⌘C・⌘X も使えます。
@@ -204,6 +204,8 @@ macOSの非公開IOKit APIを利用するため、OSの変更により動作し�
 表示中のウィンドウがあれば、バックグラウンドのアプリは前面に出し、最前面のアプリは隠します。
 
 アプリやコマンドを検索して選び、`⌘K` → **Assign Hotkey…** → 使いたいキーの組み合わせを押します。設定済みなら **Change Hotkey…** で変更、**Remove Hotkey** で解除できます。Rayvy 内で使用中のキーは先に解除してください。
+
+登録中は押しているキーを表示し、文字や記号などのキーを離すと確定します。Esc 単独でキャンセルできます。英数字、記号（`option+[` など）、矢印、Home・End・Page Up・Page Down、F1〜F20、Esc などに修飾キーを組み合わせられます。キー変換ツールを使っている場合は、Rayvy に届いた変換後の組み合わせを登録します。
 
 - Lock Screen や Restart などはキーを押すとそのまま実行します。再起動やシステム終了には誤って押しにくい組み合わせを選んでください。
 - 入力が必要なカスタムコマンドは、`g ` などのエイリアスを入力済みの状態でパレットを開きます。続けて検索語や指示を書き、Return で実行します。
