@@ -17,52 +17,68 @@ enum AppLauncher {
         launch(at: url, bundleID: bundleID, query: "")
     }
 
-    /// Restore a minimized window before applying the usual activate/hide toggle.
     static func toggle(bundleID: String) {
         guard let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleID }) else {
-            if pending.enqueue(bundleID) { flushWhenReleased() }
+            openWhenReleased(bundleID)
             return
         }
-        if let window = minimizedWindowToRestore(in: running) {
+        switch windowAction(in: running) {
+        case .reopen:
+            openWhenReleased(bundleID)
+        case .restore(let window):
             if running.isHidden { running.unhide() }
             running.activate()
             if AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success {
                 AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                 AppUsage.shared.record(bundleID: bundleID)
             }
-        } else if running.isActive {
+        case .hide:
             running.hide()
-        } else if running.activate() {
-            AppUsage.shared.record(bundleID: bundleID)
+        case .activate:
+            if running.activate() { AppUsage.shared.record(bundleID: bundleID) }
         }
     }
 
-    private static func minimizedWindowToRestore(in app: NSRunningApplication) -> AXUIElement? {
-        guard AXIsProcessTrusted() else { return nil }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(element, 0.2)
+    enum WindowAction<Window: Equatable>: Equatable {
+        case reopen, restore(Window), hide, activate
+    }
+
+    private static func windowAction(in app: NSRunningApplication) -> WindowAction<AXUIElement> {
         func read(_ target: AXUIElement, _ attribute: String) -> CFTypeRef? {
             var value: CFTypeRef?
             guard AXUIElementCopyAttributeValue(target, attribute as CFString, &value) == .success else { return nil }
             return value
         }
-        guard let windows = read(element, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
-        return windowToRestore(windows) { window in
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.2)
+        let windows = AXIsProcessTrusted() ? read(element, kAXWindowsAttribute) as? [AXUIElement] : nil
+        return windowAction(for: windows, isActive: app.isActive) { window in
             AXUIElementSetMessagingTimeout(window, 0.2)
             if read(window, kAXSubroleAttribute) as? String == kAXFloatingWindowSubrole { return nil }
             return read(window, kAXMinimizedAttribute) as? Bool
         }
     }
 
-    // AX lists windows front to back. Leave other minimized documents in the Dock.
-    nonisolated static func windowToRestore<Window>(_ windows: [Window], minimized: (Window) -> Bool?) -> Window? {
+    nonisolated static func windowAction<Window>(
+        for windows: [Window]?, isActive: Bool, minimized: (Window) -> Bool?
+    ) -> WindowAction<Window> {
+        // Only a successful, empty AX response means the last window was closed.
+        let toggle: WindowAction<Window> = isActive ? .hide : .activate
+        guard let windows else { return toggle }
+        if windows.isEmpty { return .reopen }
+
+        // AX lists windows front to back. Leave other minimized documents in the Dock.
         var candidate: Window?
         for window in windows {
             guard let isMinimized = minimized(window) else { continue }
-            guard isMinimized else { return nil }
+            if !isMinimized { return toggle }
             if candidate == nil { candidate = window }
         }
-        return candidate
+        return candidate.map(WindowAction.restore) ?? toggle
+    }
+
+    private static func openWhenReleased(_ bundleID: String) {
+        if pending.enqueue(bundleID) { flushWhenReleased() }
     }
 
     // Some apps interpret held modifiers at startup (e.g. Option starts Zen in

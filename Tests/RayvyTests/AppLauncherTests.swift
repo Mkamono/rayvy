@@ -3,16 +3,27 @@ import XCTest
 @testable import Rayvy
 
 final class AppLauncherTests: XCTestCase {
+    private func action(_ states: [Bool?]?, active: Bool = false) -> AppLauncher.WindowAction<Int> {
+        AppLauncher.windowAction(for: states.map { Array($0.indices) }, isActive: active) { states?[$0] }
+    }
+
+    func testReopenAfterClosingLastWindowEvenIfAlreadyActive() {
+        XCTAssertEqual(action([]), .reopen)
+        XCTAssertEqual(action([], active: true), .reopen)
+    }
+
+    func testUnknownWindowListAndIgnoredWindowsDoNotTriggerReopen() {
+        XCTAssertEqual(action(nil), .activate)
+        XCTAssertEqual(action(nil, active: true), .hide)
+        XCTAssertEqual(action([nil]), .activate)
+        XCTAssertEqual(action([nil], active: true), .hide)
+    }
+
     func testRestoreOnlyFirstMinimizedWindowWhenNoneAreVisible() {
-        func target(_ states: [Bool?]) -> Int? {
-            AppLauncher.windowToRestore(Array(states.indices)) { states[$0] }
-        }
-        XCTAssertEqual(target([true]), 0)
-        XCTAssertEqual(target([nil, true, true]), 1)
-        XCTAssertNil(target([true, false]))
-        XCTAssertNil(target([false, true]))
-        XCTAssertNil(target([]))
-        XCTAssertNil(target([nil]))
+        XCTAssertEqual(action([true]), .restore(0))
+        XCTAssertEqual(action([nil, true, true], active: true), .restore(1))
+        XCTAssertEqual(action([true, false]), .activate)
+        XCTAssertEqual(action([false, true], active: true), .hide)
     }
 
     func testWaitsUntilLastModifierIsReleased() {
