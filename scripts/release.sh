@@ -52,9 +52,10 @@ git archive "$commit" | tar -x -C "$tmp"
     swift test
   else
     echo "XCTest unavailable locally. Checking GitHub CI for $commit."
-    result=$(gh run list --repo "$repo" --workflow ci.yml --commit "$commit" --branch main --event push --limit 1 --json conclusion --jq '.[0].conclusion')
+    result=$(gh run list --repo "$repo" --workflow ci.yml --commit "$commit" --branch main --json event,conclusion \
+      --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")][0].conclusion')
     if [[ $result != success ]]; then
-      [[ $mode == --dry-run ]] || fail "Wait for Rayvy CI to pass"
+      [[ $mode == --dry-run ]] || fail "Wait for Rayvy CI to pass. For a docs-only commit run: gh workflow run ci.yml --ref main"
       echo "XCTest not verified. Publication requires passing CI." >&2
     fi
   fi

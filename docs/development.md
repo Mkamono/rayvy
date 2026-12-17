@@ -25,7 +25,7 @@ scripts/release.sh --publish X.Y.Z  # 実際のバージョンに置き換える
 
 コミット済みの HEAD を一時ディレクトリでテスト、ビルドし、ZIP を展開して署名、arm64、バージョンを検証します。未追跡ファイルは含みません。公開時はリモートの main と一致し、追跡ファイルに変更がない状態で実行します。スクリプトがタグと GitHub Release を作成し、再取得した ZIP の SHA-256 を照合して `mise.example.toml` を main に反映します。
 
-Xcode 本体がある場合は `swift test` を実行します。Command Line Tools のみの場合は、同じコミットの main の CI で XCTest が成功していることを公開前に確認します。
+Xcode 本体がある場合は `swift test` を実行します。Command Line Tools のみの場合は、同じコミットの main の CI で XCTest が成功していることを公開前に確認します。文書だけを変更したコミットでは CI が自動実行されないため、そのコミットから公開する場合は `gh workflow run ci.yml --ref main` で実行します。
 
 Mac が使えない場合は、最新の main から次の手順で GitHub ホストのランナーを使います。タグの push だけでは公開されません。
 
