@@ -8,7 +8,7 @@ enum NotificationCommand: String, CaseIterable {
         let title: String, detail: String, symbol: String, aliases: String
         switch self {
         case .dismiss:
-            (title, detail, symbol, aliases) = ("Dismiss Notification", "右上の先頭の通知を閉じる", "bell.slash", "close notification 通知を消す 通知を閉じる")
+            (title, detail, symbol, aliases) = ("Dismiss Notification", "右上の先頭の通知を閉じる（グループは展開）", "bell.slash", "close notification 通知を消す 通知を閉じる")
         case .banners:
             (title, detail, symbol, aliases) = ("Dismiss All Banners", "右上の通知だけをまとめて閉じる", "rectangle.stack.badge.minus", "notifications 通知 バナー 通知をまとめて消す")
         case .clear:
@@ -31,7 +31,7 @@ enum NotificationCommand: String, CaseIterable {
     @MainActor
     static func numberedItem(_ number: Int) -> PaletteItem {
         PaletteItem(id: "notifications.dismiss.\(number)", section: .commands,
-                    title: "Dismiss Notification #\(number)", subtitle: "上から\(number)件目の通知を閉じる",
+                    title: "Dismiss Notification #\(number)", subtitle: "上から\(number)件目の通知を閉じる（グループは展開）",
                     icon: NSImage(systemSymbolName: "bell.slash", accessibilityDescription: nil),
                     action: { NotificationActions.run(.dismiss, position: number) })
     }
@@ -44,6 +44,14 @@ enum NotificationCommand: String, CaseIterable {
 
     static func isBanner(_ subrole: String?) -> Bool {
         subrole == "AXNotificationCenterAlert" || subrole == "AXNotificationCenterBanner"
+    }
+
+    static func isStack(_ subrole: String?) -> Bool {
+        subrole == "AXNotificationCenterBannerStack" || subrole == "AXNotificationCenterAlertStack"
+    }
+
+    static func topDown<T>(_ items: [(item: T, y: CGFloat)]) -> [T] {
+        items.sorted { $0.y < $1.y }.map(\.item)
     }
 
     static func isClose(_ label: String) -> Bool {
@@ -71,11 +79,18 @@ enum NotificationActions {
             guard let center = process("com.apple.notificationcenterui") else { NSSound.beep(); return }
             switch command {
             case .dismiss, .banners:
-                let targets = visible(in: center)
+                let targets = visible(in: center, includeStacks: command == .dismiss)
                 let selected = command.targets(targets, position: position)
                 guard !selected.isEmpty else { NSSound.beep(); return }
                 for target in selected {
-                    guard let action = closeAction(target), expanded(center) == false, perform(target, action) else {
+                    let role = attr(target, "AXSubrole") as? String
+                    if command == .dismiss, NotificationCommand.isStack(role) {
+                        // Press expands a stack, but would open an individual notification.
+                        guard expanded(center) == false, perform(target, "AXPress") else { NSSound.beep(); return }
+                        return
+                    }
+                    guard NotificationCommand.isBanner(role), let action = closeAction(target),
+                          expanded(center) == false, perform(target, action) else {
                         NSSound.beep()
                         continue
                     }
@@ -152,7 +167,18 @@ enum NotificationActions {
         return nil
     }
 
-    static func visible(in center: AXUIElement) -> [AXUIElement] {
+    private static func top(_ item: AXUIElement) -> CGFloat {
+        // Expanded alerts can share the stack's origin. Their text frames track the visible rows.
+        func y(_ element: AXUIElement) -> CGFloat? {
+            guard let value = attr(element, "AXPosition"), CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+            var point = CGPoint.zero
+            return AXValueGetValue(value as! AXValue, .cgPoint, &point) ? point.y : nil
+        }
+        let text = children(item).first { attr($0, "AXRole") as? String == "AXStaticText" }
+        return text.flatMap(y) ?? y(item) ?? .infinity
+    }
+
+    static func visible(in center: AXUIElement, includeStacks: Bool = false) -> [AXUIElement] {
         guard expanded(center) == false else { return [] }
         // macOS 27 can omit AXNotificationListItems on the banner scroll area.
         // Walk only system dialogs and stop at each banner, before its content.
@@ -160,7 +186,9 @@ enum NotificationActions {
         var seen = Set<AXUIElement>()
         func visit(_ node: AXUIElement, depth: Int) {
             guard depth <= 8, seen.insert(node).inserted else { return }
-            if NotificationCommand.isBanner(attr(node, "AXSubrole") as? String) {
+            let subrole = attr(node, "AXSubrole") as? String
+            if NotificationCommand.isStack(subrole), !includeStacks { return }
+            if NotificationCommand.isBanner(subrole) || NotificationCommand.isStack(subrole) {
                 if attr(node, "AXHidden") as? Bool != true { items.append(node) }
                 return
             }
@@ -171,6 +199,9 @@ enum NotificationActions {
         }
         for window in children(center, "AXWindows") where attr(window, "AXSubrole") as? String == "AXSystemDialog" {
             visit(window, depth: 0)
+        }
+        if items.count > 1 {
+            items = NotificationCommand.topDown(items.map { ($0, top($0)) })
         }
         return expanded(center) == false ? items : []
     }

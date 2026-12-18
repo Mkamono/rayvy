@@ -10,6 +10,23 @@ final class NotificationCommandTests: XCTestCase {
         XCTAssertFalse(NotificationCommand.isBanner(nil))
     }
 
+    func testStacksAreDistinctFromIndividualNotifications() {
+        for role in ["AXNotificationCenterAlertStack", "AXNotificationCenterBannerStack"] {
+            XCTAssertTrue(NotificationCommand.isStack(role))
+            XCTAssertFalse(NotificationCommand.isBanner(role))
+        }
+        for role in ["AXNotificationCenterAlert", "AXNotificationCenterBanner", "AXGroup", nil] {
+            XCTAssertFalse(NotificationCommand.isStack(role))
+        }
+        XCTAssertFalse(NotificationCommand.isClose("すべて消去"))
+    }
+
+    func testExpandedAlertsFollowScreenOrder() {
+        let rows = NotificationCommand.topDown([(1, 278), (2, 214), (3, 150), (4, 86)])
+        XCTAssertEqual(rows, [4, 3, 2, 1])
+        XCTAssertEqual(NotificationCommand.dismiss.targets(rows, position: 1), [4])
+    }
+
     func testPositions() {
         XCTAssertEqual(NotificationCommand.position("通知 2"), 2)
         XCTAssertEqual(NotificationCommand.position("Notification  3"), 3)
