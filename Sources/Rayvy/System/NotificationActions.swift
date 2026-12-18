@@ -74,7 +74,7 @@ enum NotificationActions {
         // Wait for the palette to return focus before opening system UI.
         Task { @MainActor in
             defer { busy = false }
-            try? await Task.sleep(nanoseconds: 150_000_000)
+            if command != .dismiss { try? await Task.sleep(nanoseconds: 150_000_000) }
             guard AccessibilityPermission.ensureTrust() else { return }
             guard let center = process("com.apple.notificationcenterui") else { NSSound.beep(); return }
             switch command {
@@ -89,17 +89,9 @@ enum NotificationActions {
                         guard expanded(center) == false, perform(target, "AXPress") else { NSSound.beep(); return }
                         return
                     }
-                    // Option turns macOS's individual Close into a group-wide dismissal.
-                    // Keep the original target while waiting, even if a new alert arrives.
-                    if command == .dismiss, optionDown {
-                        for _ in 0..<100 {
-                            if !optionDown { break }
-                            try? await Task.sleep(nanoseconds: 20_000_000)
-                        }
-                        guard !optionDown, visible(in: center, includeStacks: true).contains(target) else { return }
-                    }
-                    guard NotificationCommand.isBanner(attr(target, "AXSubrole") as? String), let action = closeAction(target),
-                          expanded(center) == false, command != .dismiss || !optionDown, perform(target, action) else {
+                    guard NotificationCommand.isBanner(role), let action = closeAction(target),
+                          expanded(center) == false,
+                          command == .dismiss ? closeOne(target, action) : perform(target, action) else {
                         NSSound.beep()
                         continue
                     }
@@ -120,8 +112,36 @@ enum NotificationActions {
         }
     }
 
-    private static var optionDown: Bool {
-        CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
+    // Notification Center interprets Option + Close as closing the whole group.
+    // Change only the session flags, keeping the physical keys available for restoration.
+    private static func closeOne(_ target: AXUIElement, _ action: String) -> Bool {
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        guard flags.contains(.maskAlternate) else { return perform(target, action) }
+        let left: UInt64 = 0x20, right: UInt64 = 0x40 // NX_DEVICELALTKEYMASK, NX_DEVICERALTKEYMASK
+        let option = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | left | right)
+        let key: CGKeyCode = flags.rawValue & right != 0 ? 61 : 58
+        guard let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false),
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true) else { return false }
+        up.type = .flagsChanged
+        up.flags = flags.subtracting(option)
+        up.post(tap: .cgSessionEventTap)
+        defer {
+            let held = CGEventSource.flagsState(.hidSystemState).intersection(option)
+            if held.contains(.maskAlternate) {
+                down.type = .flagsChanged
+                down.setIntegerValueField(.keyboardEventKeycode, value: held.rawValue & right != 0 ? 61 : 58)
+                down.flags = CGEventSource.flagsState(.combinedSessionState).union(held)
+                down.post(tap: .cgSessionEventTap)
+            }
+        }
+        // Posting is asynchronous. Never issue Close while Option is still active.
+        for _ in 0..<20 {
+            if !CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate) {
+                return perform(target, action)
+            }
+            usleep(500)
+        }
+        return false
     }
 
     private static func confirmClear() -> Bool {
