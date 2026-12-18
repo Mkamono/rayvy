@@ -89,8 +89,17 @@ enum NotificationActions {
                         guard expanded(center) == false, perform(target, "AXPress") else { NSSound.beep(); return }
                         return
                     }
-                    guard NotificationCommand.isBanner(role), let action = closeAction(target),
-                          expanded(center) == false, perform(target, action) else {
+                    // Option turns macOS's individual Close into a group-wide dismissal.
+                    // Keep the original target while waiting, even if a new alert arrives.
+                    if command == .dismiss, optionDown {
+                        for _ in 0..<100 {
+                            if !optionDown { break }
+                            try? await Task.sleep(nanoseconds: 20_000_000)
+                        }
+                        guard !optionDown, visible(in: center, includeStacks: true).contains(target) else { return }
+                    }
+                    guard NotificationCommand.isBanner(attr(target, "AXSubrole") as? String), let action = closeAction(target),
+                          expanded(center) == false, command != .dismiss || !optionDown, perform(target, action) else {
                         NSSound.beep()
                         continue
                     }
@@ -109,6 +118,10 @@ enum NotificationActions {
                 if !cleared { NSSound.beep() }
             }
         }
+    }
+
+    private static var optionDown: Bool {
+        CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
     }
 
     private static func confirmClear() -> Bool {
